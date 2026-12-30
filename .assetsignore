@@ -1,0 +1,11 @@
+.git
+.git/**
+.wrangler
+.wrangler/**
+node_modules
+node_modules/**
+worker.js
+wrangler.toml
+.assetsignore
+README-PORTAL.txt
+WORKER-SETUP.txt
