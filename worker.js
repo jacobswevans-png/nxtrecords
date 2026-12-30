@@ -1,5 +1,114 @@
 export default {
   async fetch(request, env, ctx) {
+const json = (data, status = 200) =>
+  Response.json(data, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+
+const toBase64Url = (bytes) => {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+};
+
+async function hashPassword(password, saltBytes) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      hash: "SHA-256",
+      salt: saltBytes,
+      iterations: 310000,
+    },
+    key,
+    256
+  );
+
+  return toBase64Url(new Uint8Array(bits));
+}
+
+async function registerArtist(request, env) {
+  // Keep public registration disabled until rate limiting and email verification
+  // have been configured and tested in production.
+  if (env.REGISTRATION_ENABLED !== "true") {
+    return json({ success: false, error: "Registration is temporarily unavailable." }, 503);
+  }
+
+  if (request.method !== "POST") {
+    return json({ success: false, error: "Method not allowed." }, 405);
+  }
+
+  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+    return json({ success: false, error: "Send a JSON request." }, 415);
+  }
+
+  const declaredLength = Number(request.headers.get("content-length") || 0);
+  if (declaredLength > 4096) {
+    return json({ success: false, error: "Request is too large." }, 413);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ success: false, error: "Invalid JSON." }, 400);
+  }
+
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  const password = typeof body.password === "string" ? body.password : "";
+
+  if (email.length < 3 || email.length > 254 ||
+      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    return json({ success: false, error: "Enter a valid email address." }, 400);
+  }
+
+  if (password.length < 12 || password.length > 128) {
+    return json({ success: false, error: "Password must be between 12 and 128 characters." }, 400);
+  }
+
+  if (!env.DB) {
+    return json({ success: false, error: "Registration service is unavailable." }, 503);
+  }
+
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  const passwordSalt = toBase64Url(saltBytes);
+  const passwordHash = await hashPassword(password, saltBytes);
+  const userId = crypto.randomUUID();
+
+  try {
+    await env.DB.prepare(
+      "INSERT INTO users (id, email, password_hash, password_salt, role, account_status) VALUES (?, ?, ?, ?, 'artist', 'pending')"
+    ).bind(userId, email, passwordHash, passwordSalt).run();
+  } catch (error) {
+    // Do not return database details or reveal whether an email is registered.
+    return json({
+      success: false,
+      error: "Unable to create this account. Check the details or try signing in.",
+    }, 409);
+  }
+
+  // No session is created here. Accounts stay pending until email verification
+  // and the login/session endpoints are implemented.
+  return json({
+    success: true,
+    message: "Account created. Email verification is not yet enabled, so you cannot sign in yet.",
+    account: { id: userId, email, role: "artist", status: "pending" },
+  }, 201);
+}
+
+    const requestUrl = new URL(request.url);
+    if (requestUrl.pathname === "/api/auth/register") {
+      return registerArtist(request, env);
+    }
+
     if (new URL(request.url).pathname === "/api/health") {
   try {
     const result = await env.DB.prepare(
