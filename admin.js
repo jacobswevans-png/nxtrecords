@@ -7,6 +7,10 @@
  const list=document.getElementById('artist-account-list');
  const loadStatus=document.getElementById('artist-load-status');
  const refresh=document.getElementById('refresh-artists');
+ const releaseList=document.getElementById('admin-release-list');
+ const releaseStatus=document.getElementById('release-load-status');
+ const refreshReleases=document.getElementById('refresh-releases');
+
 
  function renderArtists(artists){
   list.replaceChildren();
@@ -50,6 +54,55 @@
   });
  }
 
+
+ function renderReleases(releases){
+  if(!releaseList)return;
+  releaseList.replaceChildren();
+  if(!releases.length){releaseStatus.textContent='No release submissions yet.';return;}
+  releaseStatus.textContent=releases.length+' release submission'+(releases.length===1?'':'s')+' found (maximum 200 shown).';
+  releases.forEach(release=>{
+   const item=document.createElement('article');item.className='release-item';
+   const details=document.createElement('div');
+   const title=document.createElement('strong');title.textContent=release.title||'Untitled release';
+   const artist=document.createElement('p');artist.textContent=(release.artist_name||'Artist name not set')+' · '+(release.email||'Email unavailable');
+   const meta=document.createElement('p');meta.textContent=(release.release_type||'Release').toUpperCase()+' · '+(release.genre||'')+' · Planned: '+(release.release_date||'Not set');
+   const codes=document.createElement('small');codes.textContent='UPC/EAN: '+(release.upc||'Not supplied')+' · © '+(release.copyright_year||'')+' '+(release.copyright_owner||'');
+   const current=document.createElement('small');current.textContent='Current status: '+(release.status||'submitted').replace(/_/g,' ');
+   const label=document.createElement('label');label.textContent='Review status';
+   const select=document.createElement('select');
+   [['submitted','Submitted'],['in_review','In review'],['approved','Approved'],['rejected','Rejected']].forEach(([value,textValue])=>{const option=document.createElement('option');option.value=value;option.textContent=textValue;select.append(option);});
+   select.value=release.status||'submitted';
+   const noteLabel=document.createElement('label');noteLabel.textContent='Internal admin notes';
+   const notes=document.createElement('textarea');notes.rows=3;notes.maxLength=2000;notes.placeholder='Add review notes (optional)…';notes.value=release.admin_notes||'';
+   const save=document.createElement('button');save.type='button';save.className='button button-outline';save.textContent='Save review';
+   const message=document.createElement('small');message.setAttribute('role','status');
+   save.addEventListener('click',async()=>{
+    save.disabled=true;message.textContent='Saving…';
+    try{
+     const response=await fetch('/api/admin/releases',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:release.id,status:select.value,admin_notes:notes.value})});
+     const data=await response.json().catch(()=>({}));
+     if(!response.ok)throw new Error(data.error||'Could not save review.');
+     message.textContent='Review saved.';
+     current.textContent='Current status: '+select.value.replace(/_/g,' ');
+    }catch(error){message.textContent=error.message||'Could not save review.';}
+    finally{save.disabled=false;}
+   });
+   details.append(title,artist,meta,codes,current,label,select,noteLabel,notes,save,message);
+   item.append(details);releaseList.append(item);
+  });
+ }
+ async function loadReleases(){
+  if(!releaseList)return;
+  releaseStatus.textContent='Loading release submissions…';
+  if(refreshReleases)refreshReleases.disabled=true;
+  try{
+   const response=await fetch('/api/admin/releases',{credentials:'same-origin',cache:'no-store'});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(data.error||'Could not load release submissions.');
+   renderReleases(Array.isArray(data.releases)?data.releases:[]);
+  }catch(error){releaseStatus.textContent=error.message||'Could not load release submissions.';releaseList.replaceChildren();}
+  finally{if(refreshReleases)refreshReleases.disabled=false;}
+ }
  async function loadArtists(){
   loadStatus.textContent='Loading artist accounts…';
   refresh.disabled=true;
@@ -73,6 +126,7 @@
    workspace.hidden=false;
    panel.hidden=true;
    loadArtists();
+   loadReleases();
   })
   .catch(error=>{
    status.textContent=error.message||'Administrator access could not be verified.';
@@ -81,4 +135,5 @@
   });
 
  if(refresh)refresh.addEventListener('click',loadArtists);
+ if(refreshReleases)refreshReleases.addEventListener('click',loadReleases);
 })();
