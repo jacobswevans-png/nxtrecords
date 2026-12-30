@@ -196,8 +196,17 @@ async function updateAdminRelease(request, env) {
     ).bind(status, notes || null, status === "approved" ? now : null, now, id).run();
     return json({ success: true, message: "Release review updated." });
   } catch (error) {
-    console.error("Admin release review update failed:", error);
-    return json({ success: false, error: "Could not update release review." }, 503);
+    const diagnostic = error?.message || error?.cause?.message || String(error);
+    console.error("Admin release review update failed:", {
+      message: diagnostic,
+      cause: error?.cause ? String(error.cause) : null,
+      stack: error?.stack || null
+    });
+    return json({
+      success: false,
+      error: "Could not update release review.",
+      diagnostic
+    }, 503);
   }
 }
 
