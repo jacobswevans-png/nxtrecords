@@ -329,8 +329,8 @@ async function bootstrapAdmin(request, env) {
     const existingUser = await env.DB.prepare("SELECT id FROM users WHERE email = ? LIMIT 1").bind(email).first();
     if (existingUser) {
       await env.DB.prepare(
-        "UPDATE users SET password_hash = ?, password_salt = ?, role = 'admin', account_status = 'active', email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')"
-      ).bind(passwordHash, salt, now, now, existingUser.id).run();
+        "UPDATE users SET password_hash = ?, password_salt = ?, role = 'admin', account_status = 'active', email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ? AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')"
+      ).bind(passwordHash, salt, now, existingUser.id).run();
     } else {
       await env.DB.prepare(
         "INSERT INTO users (id, email, password_hash, password_salt, role, account_status, email_verified_at) SELECT ?, ?, ?, ?, 'admin', 'active', ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')"
