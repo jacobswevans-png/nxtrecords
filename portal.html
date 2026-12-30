@@ -14,7 +14,7 @@
 </form>
 <section class="portal-section form-panel" style="margin-top:22px">
 <div class="section-tag">NEW TO NXT RECORDS?</div><h2>Artist registration.</h2>
-<p class="form-note">Artist registration is currently closed while we complete testing. New accounts will require email verification before sign-in is available.</p>
+<p id="registration-status" class="form-note" role="status" aria-live="polite">Checking artist registration availability…</p>
 <form id="register-form" class="submission-form" hidden>
 <label>Email address<input type="email" name="email" autocomplete="email" required maxlength="254" placeholder="you@example.com"></label>
 <label>Create password<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128" placeholder="At least 12 characters"></label>
