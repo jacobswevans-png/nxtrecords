@@ -1,5 +1,23 @@
 export default {
   async fetch(request, env, ctx) {
+    if (new URL(request.url).pathname === "/api/health") {
+  try {
+    const result = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM sqlite_master WHERE type = 'table'"
+    ).first();
+
+    return Response.json({
+      success: true,
+      database: "connected",
+      tables: result.total
+    });
+  } catch (error) {
+    return Response.json({
+      success: false,
+      database: "error"
+    }, { status: 500 });
+  }
+}
     const url = new URL(request.url);
     const domain = url.origin;
 
