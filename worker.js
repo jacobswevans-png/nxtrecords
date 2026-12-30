@@ -120,6 +120,27 @@ async function adminAccess(request, env) {
   }
 }
 
+async function adminArtists(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    const result = await env.DB.prepare(
+      `SELECT users.id, users.email, users.account_status, users.email_verified_at,
+              artist_profiles.artist_name
+       FROM users
+       LEFT JOIN artist_profiles ON artist_profiles.user_id = users.id
+       WHERE users.role = 'artist'
+       ORDER BY users.email ASC
+       LIMIT 100`
+    ).all();
+    return json({ success: true, artists: result.results || [] });
+  } catch {
+    return json({ success: false, error: "Could not load artist accounts." }, 503);
+  }
+}
+
 async function getArtistProfile(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -516,6 +537,10 @@ async function registerArtist(request, env) {
 
     if (requestUrl.pathname === "/api/admin/access") {
       return adminAccess(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/admin/artists") {
+      return adminArtists(request, env);
     }
 
     if (requestUrl.pathname === "/api/artist/profile") {
