@@ -81,7 +81,7 @@
     try{
      const response=await fetch('/api/admin/releases',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:release.id,status:select.value,admin_notes:notes.value})});
      const data=await response.json().catch(()=>({}));
-     if(!response.ok)throw new Error(data.error||'Could not save review.');
+     if(!response.ok)throw new Error([data.error,data.diagnostic].filter(Boolean).join(' — ')||'Could not save review.');
      message.textContent='Review saved.';
      current.textContent='Current status: '+select.value.replace(/_/g,' ');
     }catch(error){message.textContent=error.message||'Could not save review.';}
