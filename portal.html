@@ -39,7 +39,20 @@
 </section>
 <section class="portal-section form-panel">
 <div class="section-tag">02 / RELEASES</div><h2>Your catalogue</h2>
-<div class="empty-state">Release submissions are being connected to secure server storage. Uploads are not open yet, and no files are stored in this browser.</div>
+<p class="form-note">Submit your release details for label review. Audio and artwork uploads are not enabled yet, so this stage records metadata only.</p>
+<form id="release-form" class="submission-form">
+<label>Release title *<input name="title" required maxlength="150" placeholder="Release title"></label>
+<label>Release type *<select name="release_type" required><option value="">Choose release type</option><option value="single">Single</option><option value="ep">EP</option><option value="album">Album</option></select></label>
+<label>Primary genre *<input name="genre" required maxlength="80" placeholder="e.g. UK Rap, R&B, Pop"></label>
+<label>Planned release date *<input name="release_date" type="date" required></label>
+<label>UPC / EAN <span class="form-note">(optional if not yet assigned)</span><input name="upc" inputmode="numeric" maxlength="14" placeholder="12, 13 or 14 digits"></label>
+<label>Copyright year *<input name="copyright_year" type="number" min="1900" max="2100" required></label>
+<label>Copyright owner *<input name="copyright_owner" required maxlength="150" placeholder="Name of copyright owner"></label>
+<div class="form-actions"><button class="button button-light" type="submit" id="release-submit">Submit release details ↗</button></div>
+<p id="release-message" class="form-note" role="status" aria-live="polite"></p>
+</form>
+<div class="section-tag" style="margin-top:30px">YOUR SUBMISSIONS</div>
+<div id="release-list" class="release-list"><p class="form-note">Loading your submissions…</p></div>
 </section>
 </div>
 </main><footer class="footer"><a class="brand" href="index.html"><span class="brand-mark">NXT</span><span>NXT RECORDS</span></a><span>© <span class="year"></span> NXT RECORDS. Preview environment.</span><div><a href="privacy.html">Privacy</a><a href="contact.html">Contact</a></div></footer><script src="script.js"></script><script src="portal.js"></script></body></html>
