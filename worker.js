@@ -290,8 +290,11 @@ async function bootstrapAdmin(request, env) {
   if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
   if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
   const suppliedToken = request.headers.get("authorization") || "";
-  if (!env.ADMIN_BOOTSTRAP_TOKEN || suppliedToken !== `Bearer ${env.ADMIN_BOOTSTRAP_TOKEN}`) {
-    return json({ success: false, error: "Unauthorized." }, 401);
+  if (!env.ADMIN_BOOTSTRAP_TOKEN) {
+    return json({ success: false, error: "Bootstrap secret is not configured on this Worker environment." }, 503);
+  }
+  if (suppliedToken !== `Bearer ${env.ADMIN_BOOTSTRAP_TOKEN}`) {
+    return json({ success: false, error: "Bootstrap secret did not match." }, 401);
   }
   if (!env.DB) return json({ success: false, error: "Account service is unavailable." }, 503);
   if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
