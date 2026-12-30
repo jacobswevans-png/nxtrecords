@@ -150,6 +150,15 @@ async function deleteVerificationTestArtist(request, env) {
     if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
     const target = await env.DB.prepare("SELECT id FROM users WHERE role = 'artist' AND email = 'verification-test-c45f9b52-0db6-44f5-9395-a62d7031bb1c@example.invalid' LIMIT 1").first();
     if (!target) return json({ success: false, error: "The verification test account was not found." }, 404);
+    const releaseColumnsResult = await env.DB.prepare('PRAGMA table_info("releases")').all();
+    const releaseColumns = (releaseColumnsResult.results || []).map(column => column.name);
+    if (!releaseColumns.includes("user_id")) {
+      return json({
+        success: false,
+        error: "The test account was not deleted. Release ownership schema check required.",
+        diagnostic: "releases columns: " + releaseColumns.join(", ")
+      }, 409);
+    }
     const release = await env.DB.prepare("SELECT id FROM releases WHERE user_id = ? LIMIT 1").bind(target.id).first();
     if (release) return json({ success: false, error: "The test account has release records and cannot be safely removed automatically." }, 409);
     const schema = {};
