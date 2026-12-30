@@ -161,7 +161,7 @@ async function deleteVerificationTestArtist(request, env) {
     return json({ success: true, message: "Temporary verification test account deleted." });
   } catch (error) {
     // Keep the detailed database failure in Cloudflare Worker logs only.
-    console.error("Verification test account deletion failed:", error);
+    console.error("Verification test account deletion failed:", { message: error?.message || String(error), cause: error?.cause ? String(error.cause) : null, stack: error?.stack || null });
     return json({ success: false, error: "Could not safely remove the verification test account. Check the Worker logs for the underlying database error." }, 503);
   }
 }
