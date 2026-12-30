@@ -1,0 +1,16 @@
+NXT RECORDS CLOUDFLARE WORKER
+
+Files added:
+- worker.js: handles robots.txt and sitemap.xml, then serves the existing site files.
+- wrangler.toml: configures the folder as Workers Static Assets with the ASSETS binding.
+
+IMPORTANT:
+The Worker expects Cloudflare Workers Static Assets to be configured with binding name ASSETS.
+The wrangler.toml in this folder uses the current folder (.) as the static asset directory.
+
+Deploy from this folder using Wrangler:
+  npx wrangler deploy
+
+Or configure a Cloudflare Worker project to use worker.js as its entry point and this folder as its static assets directory, binding the assets as ASSETS.
+
+The sitemap includes the existing public pages. The /portal and /admin areas are excluded from crawling in robots.txt and from the sitemap. For real security, protect admin and artist pages with authentication; robots.txt is not access control.
