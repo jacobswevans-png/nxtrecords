@@ -288,10 +288,10 @@ async function submitArtistRelease(request, env) {
     if (title.length < 1 || title.length > 150) return json({ success: false, error: "Release title must be between 1 and 150 characters." }, 400);
     if (!["single", "ep", "album"].includes(releaseType)) return json({ success: false, error: "Choose Single, EP or Album." }, 400);
     if (genre.length < 2 || genre.length > 80) return json({ success: false, error: "Genre must be between 2 and 80 characters." }, 400);
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(releaseDate) || !Number.isFinite(Date.parse(releaseDate + "T00:00:00Z")) || new Date(releaseDate + "T00:00:00Z").toISOString().slice(0,10) !== releaseDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(releaseDate) || !Number.isFinite(Date.parse(releaseDate + "T00:00:00Z")) || new Date(releaseDate + "T00:00:00Z").toISOString().slice(0,10) !== releaseDate) {
       return json({ success: false, error: "Enter a valid release date." }, 400);
     }
-    if (upc && !/^(?:\\d{12}|\\d{13}|\\d{14})$/.test(upc)) return json({ success: false, error: "UPC/EAN must contain 12, 13 or 14 digits, or be left blank." }, 400);
+    if (upc && !/^(?:\d{12}|\d{13}|\d{14})$/.test(upc)) return json({ success: false, error: "UPC/EAN must contain 12, 13 or 14 digits, or be left blank." }, 400);
     const currentYear = new Date().getUTCFullYear();
     if (!Number.isInteger(copyrightYear) || copyrightYear < 1900 || copyrightYear > currentYear + 1) {
       return json({ success: false, error: "Enter a valid copyright year." }, 400);
