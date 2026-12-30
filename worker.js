@@ -184,7 +184,7 @@ async function updateAdminRelease(request, env) {
     const status = typeof body.status === "string" ? body.status.trim().toLowerCase() : "";
     const notes = typeof body.admin_notes === "string" ? body.admin_notes.trim() : "";
     if (!id || id.length > 80) return json({ success: false, error: "Invalid release ID." }, 400);
-    if (!["submitted", "in_review", "approved", "rejected"].includes(status)) {
+    if (!["submitted", "under_review", "approved", "rejected"].includes(status)) {
       return json({ success: false, error: "Choose a valid review status." }, 400);
     }
     if (notes.length > 2000) return json({ success: false, error: "Admin notes must be 2,000 characters or fewer." }, 400);
