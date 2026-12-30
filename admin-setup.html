@@ -53,7 +53,7 @@ document.getElementById("setup-form").addEventListener("submit", async function(
     const data = await response.json();
     tokenInput.value = "";
     passwordInput.value = "";
-    result.textContent = data.message || data.error || "Setup request completed.";
+    result.textContent = data.message || [data.error, data.diagnostic].filter(Boolean).join("\n") || "Setup request completed.";
     if (response.ok) this.reset();
   } catch {
     result.textContent = "Request failed. Check your connection and try again.";
