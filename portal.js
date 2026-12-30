@@ -18,10 +18,12 @@
    if(chip)chip.innerHTML='<span class="avatar">N</span><span><b>'+escapeHtml(email)+'</b><small>Verified artist account</small></span><button type="button" id="signout-button" class="mini-button">Sign out</button>';
    const emailNode=document.getElementById('account-email');
    if(emailNode)emailNode.textContent=email;
-   const profileNode=document.getElementById('artist-profile-status');
-   if(profileNode){
-    const p=data.profile;
-    profileNode.textContent=p?.artist_name?'Artist name: '+p.artist_name:'No artist profile has been created yet.';
+   const profileForm=document.getElementById('artist-profile-form');
+   if(profileForm){
+    const p=data.profile||{};
+    profileForm.elements.artist_name.value=p.artist_name||'';
+    profileForm.elements.biography.value=p.biography||'';
+    profileForm.elements.country.value=p.country||'';
    }
    const signout=document.getElementById('signout-button');
    signout?.addEventListener('click',async()=>{
@@ -57,4 +59,22 @@
   authPanel.hidden=false;
   portalContent.hidden=true;
  })();
+ const profileForm=document.getElementById('artist-profile-form');
+ if(profileForm){
+  profileForm.addEventListener('submit',async event=>{
+   event.preventDefault();
+   const button=document.getElementById('profile-save');
+   const message=document.getElementById('profile-message');
+   button.disabled=true; message.textContent='Saving profile…';
+   const form=new FormData(profileForm);
+   try{
+    const response=await fetch('/api/artist/profile',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({artist_name:form.get('artist_name'),biography:form.get('biography'),country:form.get('country')})});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.error||'Could not save profile.');
+    message.textContent='Your artist profile has been saved.';
+   }catch(error){message.textContent=error.message||'Could not save profile.';}
+   finally{button.disabled=false;}
+  });
+ }
+
 })();
