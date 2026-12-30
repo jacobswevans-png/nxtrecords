@@ -1,14 +1,17 @@
-# wrangler.toml
-name = 'nxtrecords'
+name = "nxtrecords"
 main = "worker.js"
 compatibility_date = "2026-12-30"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nxt-records-db"
+database_id = "4db10a23-f458-48e7-bc8e-f9f5fb132999"
 
 [assets]
 directory = "."
 binding = "ASSETS"
-# ...
+
 [observability.logs]
 enabled = true
 invocation_logs = true
 persist = true
-# NXT Records deployment update
