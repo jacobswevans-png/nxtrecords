@@ -114,6 +114,53 @@ async function registerArtist(request, env) {
 }
 
     const requestUrl = new URL(request.url);
+
+    if (requestUrl.pathname === "/api/email/test") {
+      if (request.method !== "POST") {
+        return json({ success: false, error: "Method not allowed." }, 405);
+      }
+
+      const suppliedToken = request.headers.get("authorization") || "";
+      if (!env.EMAIL_TEST_TOKEN || suppliedToken !== `Bearer ${env.EMAIL_TEST_TOKEN}`) {
+        return json({ success: false, error: "Unauthorized." }, 401);
+      }
+
+      if (!env.RESEND_API_KEY || !env.RESEND_TEST_TO) {
+        return json({ success: false, error: "Email test is not configured." }, 503);
+      }
+
+      let resendResponse;
+      try {
+        resendResponse = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${env.RESEND_API_KEY}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": `nxt-email-test-${crypto.randomUUID()}`,
+          },
+          body: JSON.stringify({
+            from: "NXT Records <onboarding@resend.dev>",
+            to: [env.RESEND_TEST_TO],
+            subject: "NXT Records email setup test",
+            text: "This is a test email from NXT Records. If you received this message, the Resend connection is working.",
+          }),
+        });
+      } catch {
+        return json({ success: false, error: "Could not contact the email service." }, 502);
+      }
+
+      if (!resendResponse.ok) {
+        return json({ success: false, error: "The email service rejected the test message. Check the Resend configuration." }, 502);
+      }
+
+      const resendData = await resendResponse.json().catch(() => ({}));
+      return json({
+        success: true,
+        message: "Test email accepted by Resend.",
+        email_id: resendData.id || null,
+      });
+    }
+
     if (requestUrl.pathname === "/api/auth/register") {
       return registerArtist(request, env);
     }
