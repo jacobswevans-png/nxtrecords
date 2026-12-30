@@ -191,6 +191,64 @@ async function deleteVerificationTestArtist(request, env) {
   }
 }
 
+
+async function listArtistReleases(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    const result = await env.DB.prepare(
+      "SELECT id, title, release_type, genre, release_date, upc, copyright_year, copyright_owner, status, submitted_at, created_at FROM releases WHERE artist_id = ? ORDER BY created_at DESC LIMIT 100"
+    ).bind(account.id).all();
+    return json({ success: true, releases: result.results || [] });
+  } catch {
+    return json({ success: false, error: "Could not load your release submissions." }, 503);
+  }
+}
+
+async function submitArtistRelease(request, env) {
+  if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
+      return json({ success: false, error: "JSON request required." }, 415);
+    }
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 8192) return json({ success: false, error: "Submission is too large." }, 413);
+    let body;
+    try { body = JSON.parse(raw); } catch { return json({ success: false, error: "Invalid request." }, 400); }
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const releaseType = typeof body.release_type === "string" ? body.release_type.trim().toLowerCase() : "";
+    const genre = typeof body.genre === "string" ? body.genre.trim() : "";
+    const releaseDate = typeof body.release_date === "string" ? body.release_date.trim() : "";
+    const upc = typeof body.upc === "string" ? body.upc.trim() : "";
+    const copyrightYear = Number(body.copyright_year);
+    const copyrightOwner = typeof body.copyright_owner === "string" ? body.copyright_owner.trim() : "";
+    if (title.length < 1 || title.length > 150) return json({ success: false, error: "Release title must be between 1 and 150 characters." }, 400);
+    if (!["single", "ep", "album"].includes(releaseType)) return json({ success: false, error: "Choose Single, EP or Album." }, 400);
+    if (genre.length < 2 || genre.length > 80) return json({ success: false, error: "Genre must be between 2 and 80 characters." }, 400);
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(releaseDate) || !Number.isFinite(Date.parse(releaseDate + "T00:00:00Z")) || new Date(releaseDate + "T00:00:00Z").toISOString().slice(0,10) !== releaseDate) {
+      return json({ success: false, error: "Enter a valid release date." }, 400);
+    }
+    if (upc && !/^(?:\\d{12}|\\d{13}|\\d{14})$/.test(upc)) return json({ success: false, error: "UPC/EAN must contain 12, 13 or 14 digits, or be left blank." }, 400);
+    const currentYear = new Date().getUTCFullYear();
+    if (!Number.isInteger(copyrightYear) || copyrightYear < 1900 || copyrightYear > currentYear + 1) {
+      return json({ success: false, error: "Enter a valid copyright year." }, 400);
+    }
+    if (copyrightOwner.length < 2 || copyrightOwner.length > 150) return json({ success: false, error: "Copyright owner must be between 2 and 150 characters." }, 400);
+    const now = new Date().toISOString();
+    const releaseId = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO releases (id, artist_id, title, release_type, genre, release_date, upc, copyright_year, copyright_owner, status, submitted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?)"
+    ).bind(releaseId, account.id, title, releaseType, genre, releaseDate, upc || null, copyrightYear, copyrightOwner, now, now, now).run();
+    return json({ success: true, message: "Release details submitted to NXT Records for review.", release: { id: releaseId, title, release_type: releaseType, genre, release_date: releaseDate, status: "submitted", submitted_at: now } }, 201);
+  } catch {
+    return json({ success: false, error: "Could not save your release submission. Please try again." }, 503);
+  }
+}
+
 async function getArtistProfile(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -664,6 +722,11 @@ async function registerArtist(request, env) {
 
     if (requestUrl.pathname === "/api/admin/delete-verification-test") {
       return deleteVerificationTestArtist(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/artist/releases") {
+      if (request.method === "POST") return submitArtistRelease(request, env);
+      return listArtistReleases(request, env);
     }
 
     if (requestUrl.pathname === "/api/artist/profile") {
