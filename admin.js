@@ -26,6 +26,25 @@
    const state=document.createElement('small');
    state.textContent='Account: '+(artist.account_status||'unknown')+' · Email: '+(artist.email_verified_at?'verified':'not verified');
    details.append(name,email,state);
+   if(artist.email==='verification-test-c45f9b52-0db6-44f5-9395-a62d7031bb1c@example.invalid'){
+    const remove=document.createElement('button');
+    remove.type='button';
+    remove.textContent='Remove test account';
+    remove.addEventListener('click',async()=>{
+     if(!window.confirm('Delete this temporary verification test account? This cannot be undone.'))return;
+     remove.disabled=true;
+     try{
+      const response=await fetch('/api/admin/delete-verification-test',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'}});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(data.error||'Could not remove test account.');
+      await loadArtists();
+     }catch(error){
+      window.alert(error.message||'Could not remove test account.');
+      remove.disabled=false;
+     }
+    });
+    details.append(remove);
+   }
    item.append(details);
    list.append(item);
   });
