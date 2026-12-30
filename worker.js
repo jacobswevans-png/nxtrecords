@@ -141,6 +141,29 @@ async function adminArtists(request, env) {
   }
 }
 
+async function deleteVerificationTestArtist(request, env) {
+  if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    const target = await env.DB.prepare("SELECT id FROM users WHERE role = 'artist' AND email = 'verification-test-c45f9b52-0db6-44f5-9395-a62d7031bb1c@example.invalid' LIMIT 1").first();
+    if (!target) return json({ success: false, error: "The verification test account was not found." }, 404);
+    const release = await env.DB.prepare("SELECT id FROM releases WHERE user_id = ? LIMIT 1").bind(target.id).first();
+    if (release) return json({ success: false, error: "The test account has release records and cannot be safely removed automatically." }, 409);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM email_verification_tokens WHERE user_id = ?").bind(target.id),
+      env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(target.id),
+      env.DB.prepare("DELETE FROM artist_profiles WHERE user_id = ?").bind(target.id),
+      env.DB.prepare("DELETE FROM users WHERE id = ? AND role = 'artist'").bind(target.id)
+    ]);
+    return json({ success: true, message: "Temporary verification test account deleted." });
+  } catch {
+    return json({ success: false, error: "Could not safely remove the verification test account." }, 503);
+  }
+}
+
 async function getArtistProfile(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -610,6 +633,10 @@ async function registerArtist(request, env) {
 
     if (requestUrl.pathname === "/api/admin/artists") {
       return adminArtists(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/admin/delete-verification-test") {
+      return deleteVerificationTestArtist(request, env);
     }
 
     if (requestUrl.pathname === "/api/artist/profile") {
