@@ -1,4 +1,5 @@
-name = "nxt-records"
+# wrangler.toml
+name = 'nxtrecords'
 main = "worker.js"
 compatibility_date = "2026-12-30"
 
