@@ -104,11 +104,56 @@ async function registerArtist(request, env) {
     }, 409);
   }
 
-  // No session is created here. Accounts stay pending until email verification
-  // and the login/session endpoints are implemented.
+  // Create a single-use verification token. Only its SHA-256 hash is stored.
+  const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+  const verificationToken = toBase64Url(tokenBytes);
+  const tokenHashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verificationToken));
+  const tokenHash = toBase64Url(new Uint8Array(tokenHashBytes));
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  try {
+    await env.DB.prepare(
+      "INSERT INTO email_verification_tokens (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)"
+    ).bind(crypto.randomUUID(), userId, tokenHash, expiresAt).run();
+  } catch {
+    return json({ success: false, error: "Could not prepare email verification. Please try again." }, 503);
+  }
+
+  const verifyUrl = new URL("/api/auth/verify", new URL(request.url).origin);
+  verifyUrl.searchParams.set("token", verificationToken);
+
+  if (!env.RESEND_API_KEY) {
+    return json({ success: false, error: "Email verification is not configured. Your account remains pending." }, 503);
+  }
+
+  let mailResponse;
+  try {
+    mailResponse = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${env.RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": `nxt-verification-${userId}`,
+      },
+      body: JSON.stringify({
+        from: "NXT Records <onboarding@resend.dev>",
+        to: [email],
+        subject: "Verify your NXT Records account",
+        text: `Welcome to NXT Records. Verify your email within 24 hours using this link: ${verifyUrl.toString()}`,
+        html: `<p>Welcome to NXT Records.</p><p><a href="${verifyUrl.toString()}">Verify your email address</a></p><p>This link expires in 24 hours. If you did not create this account, ignore this email.</p>`,
+      }),
+    });
+  } catch {
+    return json({ success: false, error: "Could not send the verification email. Your account remains pending." }, 502);
+  }
+
+  if (!mailResponse.ok) {
+    return json({ success: false, error: "The email provider rejected the verification email. Your account remains pending. A verified sending domain is required for public sign-ups." }, 502);
+  }
+
   return json({
     success: true,
-    message: "Account created. Email verification is not yet enabled, so you cannot sign in yet.",
+    message: "Account created. Check your email and follow the verification link. Sign-in is not available yet.",
     account: { id: userId, email, role: "artist", status: "pending" },
   }, 201);
 }
@@ -159,6 +204,34 @@ async function registerArtist(request, env) {
         message: "Test email accepted by Resend.",
         email_id: resendData.id || null,
       });
+    }
+
+    if (requestUrl.pathname === "/api/auth/verify") {
+      if (request.method !== "GET") {
+        return json({ success: false, error: "Method not allowed." }, 405);
+      }
+      const token = requestUrl.searchParams.get("token") || "";
+      if (!/^[A-Za-z0-9_-]{40,50}$/.test(token) || !env.DB) {
+        return new Response("This verification link is invalid or has expired.", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+      }
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+      const tokenHash = toBase64Url(new Uint8Array(digest));
+      try {
+        const record = await env.DB.prepare(
+          "SELECT id, user_id FROM email_verification_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?"
+        ).bind(tokenHash, new Date().toISOString()).first();
+        if (!record) {
+          return new Response("This verification link is invalid, expired, or already used.", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        }
+        const now = new Date().toISOString();
+        await env.DB.batch([
+          env.DB.prepare("UPDATE users SET account_status = 'active', email_verified_at = ?, updated_at = ? WHERE id = ? AND account_status = 'pending'").bind(now, now, record.user_id),
+          env.DB.prepare("UPDATE email_verification_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL").bind(now, record.id),
+        ]);
+        return new Response("Your NXT Records email address is verified. You can return to the website. Sign-in will be available once the login system is complete.", { headers: { "Content-Type": "text/plain; charset=utf-8" } });
+      } catch {
+        return new Response("Verification could not be completed. Please try again later.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+      }
     }
 
     if (requestUrl.pathname === "/api/auth/register") {
