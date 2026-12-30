@@ -580,7 +580,11 @@ async function registerArtist(request, env) {
       }
     }
 
-    if (requestUrl.pathname === "/api/admin/bootstrap") {\n      return bootstrapAdmin(request, env);\n    }\n\n    if (requestUrl.pathname === "/api/admin/access") {
+    if (requestUrl.pathname === "/api/admin/bootstrap") {
+      return bootstrapAdmin(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/admin/access") {
       return adminAccess(request, env);
     }
 
