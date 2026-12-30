@@ -153,10 +153,17 @@ async function deleteVerificationTestArtist(request, env) {
     const releaseColumnsResult = await env.DB.prepare('PRAGMA table_info("releases")').all();
     const releaseColumns = (releaseColumnsResult.results || []).map(column => column.name);
     if (!releaseColumns.includes("user_id")) {
+      const releaseForeignKeys = await env.DB.prepare('PRAGMA foreign_key_list("releases")').all();
+      const profileColumnsResult = await env.DB.prepare('PRAGMA table_info("artist_profiles")').all();
+      const profileColumns = (profileColumnsResult.results || []).map(column => column.name);
       return json({
         success: false,
         error: "The test account was not deleted. Release ownership schema check required.",
-        diagnostic: "releases columns: " + releaseColumns.join(", ")
+        diagnostic: JSON.stringify({
+          releases_columns: releaseColumns,
+          releases_foreign_keys: releaseForeignKeys.results || [],
+          artist_profiles_columns: profileColumns
+        })
       }, 409);
     }
     const release = await env.DB.prepare("SELECT id FROM releases WHERE user_id = ? LIMIT 1").bind(target.id).first();
