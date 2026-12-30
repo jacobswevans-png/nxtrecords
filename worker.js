@@ -108,6 +108,18 @@ async function saveArtistProfile(request, env) {
   }
 }
 
+async function adminAccess(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    return json({ success: true, account: { id: account.id, email: account.email, role: account.role } });
+  } catch {
+    return json({ success: false, error: "Could not verify administrator access." }, 503);
+  }
+}
+
 async function getArtistProfile(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -500,6 +512,10 @@ async function registerArtist(request, env) {
       } catch {
         return new Response("Verification could not be completed. Please try again later.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
       }
+    }
+
+    if (requestUrl.pathname === "/api/admin/access") {
+      return adminAccess(request, env);
     }
 
     if (requestUrl.pathname === "/api/artist/profile") {
