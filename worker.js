@@ -318,19 +318,31 @@ async function bootstrapAdmin(request, env) {
     return json({ success: false, error: "Administrator password must be between 14 and 128 characters." }, 400);
   }
   try {
-    const existing = await env.DB.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").first();
-    if (existing) return json({ success: false, error: "Administrator setup has already been completed." }, 409);
+    const existingAdmin = await env.DB.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").first();
+    if (existingAdmin) return json({ success: false, error: "Administrator setup has already been completed." }, 409);
+
     const saltBytes = crypto.getRandomValues(new Uint8Array(16));
     const salt = toBase64Url(saltBytes);
     const passwordHash = await hashPassword(password, saltBytes);
     const now = new Date().toISOString();
-    const result = await env.DB.prepare(
-      "INSERT INTO users (id, email, password_hash, password_salt, role, account_status, email_verified_at) SELECT ?, ?, ?, ?, 'admin', 'active', ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')"
-    ).bind(crypto.randomUUID(), email, passwordHash, salt, now).run();
-    if (!result.meta?.changes) return json({ success: false, error: "Administrator setup has already been completed." }, 409);
+
+    const existingUser = await env.DB.prepare("SELECT id FROM users WHERE email = ? LIMIT 1").bind(email).first();
+    if (existingUser) {
+      await env.DB.prepare(
+        "UPDATE users SET password_hash = ?, password_salt = ?, role = 'admin', account_status = 'active', email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')"
+      ).bind(passwordHash, salt, now, now, existingUser.id).run();
+    } else {
+      await env.DB.prepare(
+        "INSERT INTO users (id, email, password_hash, password_salt, role, account_status, email_verified_at) SELECT ?, ?, ?, ?, 'admin', 'active', ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')"
+      ).bind(crypto.randomUUID(), email, passwordHash, salt, now).run();
+    }
+
+    const createdAdmin = await env.DB.prepare("SELECT id FROM users WHERE email = ? AND role = 'admin' LIMIT 1").bind(email).first();
+    if (!createdAdmin) return json({ success: false, error: "Administrator setup could not be completed. Please retry or contact support." }, 409);
     return json({ success: true, message: "NXT Records administrator account created. You can now sign in." }, 201);
-  } catch {
-    return json({ success: false, error: "Could not create the administrator account. Check whether the email is already in use." }, 409);
+  } catch (error) {
+    console.error("NXT admin bootstrap database operation failed:", error);
+    return json({ success: false, error: "Administrator setup could not be completed because of a database error." }, 500);
   }
 }
 
