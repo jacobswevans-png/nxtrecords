@@ -75,7 +75,7 @@ async function registerArtist(request, env) {
   const password = typeof body.password === "string" ? body.password : "";
 
   if (email.length < 3 || email.length > 254 ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      !(email.includes("@") && email.lastIndexOf(".") > email.indexOf("@") + 1 && !email.includes(" "))) {
     return json({ success: false, error: "Enter a valid email address." }, 400);
   }
 
