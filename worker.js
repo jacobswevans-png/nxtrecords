@@ -206,6 +206,53 @@ async function registerArtist(request, env) {
       });
     }
 
+    if (requestUrl.pathname === "/api/email/verification-test") {
+      if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+      const suppliedToken = request.headers.get("authorization") || "";
+      if (!env.EMAIL_TEST_TOKEN || suppliedToken !== `Bearer ${env.EMAIL_TEST_TOKEN}`) {
+        return json({ success: false, error: "Unauthorized." }, 401);
+      }
+      if (!env.DB || !env.RESEND_API_KEY || !env.RESEND_TEST_TO) {
+        return json({ success: false, error: "Verification test is not configured." }, 503);
+      }
+      const testId = crypto.randomUUID();
+      const salt = toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+      const fakeHash = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+      const testEmail = `verification-test-${testId}@example.invalid`;
+      const token = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+      const tokenHash = toBase64Url(new Uint8Array(digest));
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      try {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO users (id, email, password_hash, password_salt, role, account_status) VALUES (?, ?, ?, ?, 'artist', 'pending')").bind(testId, testEmail, fakeHash, salt),
+          env.DB.prepare("INSERT INTO email_verification_tokens (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(crypto.randomUUID(), testId, tokenHash, expiresAt)
+        ]);
+      } catch {
+        return json({ success: false, error: "Could not create the temporary verification test." }, 503);
+      }
+      const verifyUrl = new URL("/api/auth/verify", requestUrl.origin);
+      verifyUrl.searchParams.set("token", token);
+      let mail;
+      try {
+        mail = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json", "Idempotency-Key": `nxt-verification-test-${testId}` },
+          body: JSON.stringify({
+            from: "NXT Records <onboarding@resend.dev>",
+            to: [env.RESEND_TEST_TO],
+            subject: "NXT Records verification flow test",
+            text: `This is a temporary verification test. Open this one-time link: ${verifyUrl.toString()}`,
+            html: `<p>This is a temporary verification test.</p><p><a href="${verifyUrl.toString()}">Verify the test account</a></p><p>This link expires in 24 hours.</p>`
+          })
+        });
+      } catch {
+        return json({ success: false, error: "Email service could not be reached. A temporary test account was created." }, 502);
+      }
+      if (!mail.ok) return json({ success: false, error: "Email service rejected the message. A temporary test account was created." }, 502);
+      return json({ success: true, message: "Verification test email sent to the configured test inbox." });
+    }
+
     if (requestUrl.pathname === "/api/auth/verify") {
       if (request.method !== "GET") {
         return json({ success: false, error: "Method not allowed." }, 405);
