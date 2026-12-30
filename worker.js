@@ -242,6 +242,8 @@ ${routes.map(route => `  <url>
       assetPath = "/portal.html";
     } else if (pathname === "/admin") {
       assetPath = "/admin.html";
+    } else if (pathname === "/email-test") {
+      assetPath = "/email-test.html";
     }
 
     // Static website assets
