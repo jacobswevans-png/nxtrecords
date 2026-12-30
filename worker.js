@@ -55,11 +55,20 @@ async function registerArtist(request, env) {
     return json({ success: false, error: "Request is too large." }, 413);
   }
 
+  let rawBody;
   let body;
   try {
-    body = await request.json();
+    rawBody = await request.text();
+    if (new TextEncoder().encode(rawBody).byteLength > 4096) {
+      return json({ success: false, error: "Request is too large." }, 413);
+    }
+    body = JSON.parse(rawBody);
   } catch {
     return json({ success: false, error: "Invalid JSON." }, 400);
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({ success: false, error: "Invalid request body." }, 400);
   }
 
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
