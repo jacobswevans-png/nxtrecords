@@ -159,8 +159,10 @@ async function deleteVerificationTestArtist(request, env) {
       env.DB.prepare("DELETE FROM users WHERE id = ? AND role = 'artist'").bind(target.id)
     ]);
     return json({ success: true, message: "Temporary verification test account deleted." });
-  } catch {
-    return json({ success: false, error: "Could not safely remove the verification test account." }, 503);
+  } catch (error) {
+    // Keep the detailed database failure in Cloudflare Worker logs only.
+    console.error("Verification test account deletion failed:", error);
+    return json({ success: false, error: "Could not safely remove the verification test account. Check the Worker logs for the underlying database error." }, 503);
   }
 }
 
