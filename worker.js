@@ -35,6 +35,110 @@ async function hashPassword(password, saltBytes) {
   return toBase64Url(new Uint8Array(bits));
 }
 
+function fromBase64Url(value) {
+  const normal = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normal + "=".repeat((4 - normal.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+async function sha256Base64Url(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return toBase64Url(new Uint8Array(digest));
+}
+
+async function loginArtist(request, env) {
+  if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+    return json({ success: false, error: "Send a JSON request." }, 415);
+  }
+  if (!env.DB) return json({ success: false, error: "Login service is unavailable." }, 503);
+
+  let body;
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 4096) return json({ success: false, error: "Request is too large." }, 413);
+    body = JSON.parse(raw);
+  } catch {
+    return json({ success: false, error: "Invalid JSON." }, 400);
+  }
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  const password = typeof body?.password === "string" ? body.password : "";
+  if (email.length < 3 || email.length > 254 || !email.includes("@") || password.length < 1 || password.length > 128) {
+    return json({ success: false, error: "Enter your email and password." }, 400);
+  }
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const cutoffIso = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+  const blockedIso = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const bucketKey = await sha256Base64Url(ip + "|" + email);
+
+  try {
+    await env.DB.prepare(
+      `INSERT INTO auth_rate_limits (bucket_key, window_started_at, attempts, updated_at)
+       VALUES (?, ?, 1, ?)
+       ON CONFLICT(bucket_key) DO UPDATE SET
+         attempts = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.attempts + 1 END,
+         window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN ? ELSE auth_rate_limits.window_started_at END,
+         blocked_until = CASE
+           WHEN auth_rate_limits.window_started_at <= ? THEN NULL
+           WHEN auth_rate_limits.attempts + 1 >= 5 THEN ?
+           ELSE auth_rate_limits.blocked_until
+         END,
+         updated_at = ?
+      `
+    ).bind(bucketKey, nowIso, nowIso, cutoffIso, cutoffIso, nowIso, cutoffIso, blockedIso, nowIso).run();
+
+    const limit = await env.DB.prepare(
+      "SELECT attempts, blocked_until FROM auth_rate_limits WHERE bucket_key = ?"
+    ).bind(bucketKey).first();
+    if (limit?.blocked_until && limit.blocked_until > nowIso) {
+      return json({ success: false, error: "Too many attempts. Try again in 15 minutes." }, 429);
+    }
+
+    const user = await env.DB.prepare(
+      "SELECT id, email, password_hash, password_salt, role, account_status, email_verified_at FROM users WHERE email = ?"
+    ).bind(email).first();
+
+    const saltBytes = user?.password_salt ? fromBase64Url(user.password_salt) : new Uint8Array(16);
+    const candidateHash = await hashPassword(password, saltBytes);
+    if (!user || candidateHash !== user.password_hash) {
+      return json({ success: false, error: "Invalid email or password." }, 401);
+    }
+    if (user.account_status !== "active" || !user.email_verified_at) {
+      return json({ success: false, error: "Please verify your email address before signing in." }, 403);
+    }
+
+    const sessionBytes = crypto.getRandomValues(new Uint8Array(32));
+    const sessionToken = toBase64Url(sessionBytes);
+    const sessionHash = await sha256Base64Url(sessionToken);
+    const sessionId = crypto.randomUUID();
+    const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    await env.DB.prepare(
+      "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)"
+    ).bind(sessionId, user.id, sessionHash, expiresAt).run();
+
+    await env.DB.prepare("DELETE FROM auth_rate_limits WHERE bucket_key = ?").bind(bucketKey).run();
+
+    return new Response(JSON.stringify({
+      success: true,
+      message: "Signed in successfully.",
+      account: { id: user.id, email: user.email, role: user.role }
+    }), {
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Set-Cookie": `nxt_session=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800`
+      }
+    });
+  } catch {
+    return json({ success: false, error: "Login service could not complete the request." }, 503);
+  }
+}
+
 async function registerArtist(request, env) {
   // Keep public registration disabled until rate limiting and email verification
   // have been configured and tested in production.
@@ -279,6 +383,10 @@ async function registerArtist(request, env) {
       } catch {
         return new Response("Verification could not be completed. Please try again later.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
       }
+    }
+
+    if (requestUrl.pathname === "/api/auth/login") {
+      return loginArtist(request, env);
     }
 
     if (requestUrl.pathname === "/api/auth/register") {
