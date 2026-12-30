@@ -286,6 +286,51 @@ async function loginArtist(request, env) {
   }
 }
 
+async function bootstrapAdmin(request, env) {
+  if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
+  const suppliedToken = request.headers.get("authorization") || "";
+  if (!env.NXT_ADMIN_BOOTSTRAP_TOKEN || suppliedToken !== `Bearer ${env.NXT_ADMIN_BOOTSTRAP_TOKEN}`) {
+    return json({ success: false, error: "Unauthorized." }, 401);
+  }
+  if (!env.DB) return json({ success: false, error: "Account service is unavailable." }, 503);
+  if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
+    return json({ success: false, error: "JSON request required." }, 415);
+  }
+  let body;
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 4096) return json({ success: false, error: "Request is too large." }, 413);
+    body = JSON.parse(raw);
+  } catch {
+    return json({ success: false, error: "Invalid request." }, 400);
+  }
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  const password = typeof body?.password === "string" ? body.password : "";
+  if (email.length < 3 || email.length > 254 ||
+      !(email.includes("@") && email.lastIndexOf(".") > email.indexOf("@") + 1 && !email.includes(" "))) {
+    return json({ success: false, error: "Enter a valid email address." }, 400);
+  }
+  if (password.length < 14 || password.length > 128) {
+    return json({ success: false, error: "Administrator password must be between 14 and 128 characters." }, 400);
+  }
+  try {
+    const existing = await env.DB.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").first();
+    if (existing) return json({ success: false, error: "Administrator setup has already been completed." }, 409);
+    const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+    const salt = toBase64Url(saltBytes);
+    const passwordHash = await hashPassword(password, saltBytes);
+    const now = new Date().toISOString();
+    const result = await env.DB.prepare(
+      "INSERT INTO users (id, email, password_hash, password_salt, role, account_status, email_verified_at) SELECT ?, ?, ?, ?, 'admin', 'active', ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')"
+    ).bind(crypto.randomUUID(), email, passwordHash, salt, now).run();
+    if (!result.meta?.changes) return json({ success: false, error: "Administrator setup has already been completed." }, 409);
+    return json({ success: true, message: "NXT Records administrator account created. You can now sign in." }, 201);
+  } catch {
+    return json({ success: false, error: "Could not create the administrator account. Check whether the email is already in use." }, 409);
+  }
+}
+
 async function registerArtist(request, env) {
   // Keep public registration disabled until rate limiting and email verification
   // have been configured and tested in production.
@@ -535,7 +580,7 @@ async function registerArtist(request, env) {
       }
     }
 
-    if (requestUrl.pathname === "/api/admin/access") {
+    if (requestUrl.pathname === "/api/admin/bootstrap") {\n      return bootstrapAdmin(request, env);\n    }\n\n    if (requestUrl.pathname === "/api/admin/access") {
       return adminAccess(request, env);
     }
 
