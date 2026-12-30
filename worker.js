@@ -141,6 +141,65 @@ async function adminArtists(request, env) {
   }
 }
 
+
+async function adminReleases(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    const result = await env.DB.prepare(
+      `SELECT releases.id, releases.title, releases.release_type, releases.genre,
+              releases.release_date, releases.upc, releases.copyright_year,
+              releases.copyright_owner, releases.status, releases.admin_notes,
+              releases.submitted_at, releases.created_at,
+              users.email, artist_profiles.artist_name
+       FROM releases
+       JOIN users ON users.id = releases.artist_id
+       LEFT JOIN artist_profiles ON artist_profiles.user_id = users.id
+       ORDER BY releases.submitted_at DESC, releases.created_at DESC
+       LIMIT 200`
+    ).all();
+    return json({ success: true, releases: result.results || [] });
+  } catch {
+    return json({ success: false, error: "Could not load release submissions." }, 503);
+  }
+}
+
+async function updateAdminRelease(request, env) {
+  if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
+      return json({ success: false, error: "JSON request required." }, 415);
+    }
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 4096) return json({ success: false, error: "Request is too large." }, 413);
+    let body;
+    try { body = JSON.parse(raw); } catch { return json({ success: false, error: "Invalid request." }, 400); }
+    const id = typeof body.id === "string" ? body.id.trim() : "";
+    const status = typeof body.status === "string" ? body.status.trim().toLowerCase() : "";
+    const notes = typeof body.admin_notes === "string" ? body.admin_notes.trim() : "";
+    if (!id || id.length > 80) return json({ success: false, error: "Invalid release ID." }, 400);
+    if (!["submitted", "in_review", "approved", "rejected"].includes(status)) {
+      return json({ success: false, error: "Choose a valid review status." }, 400);
+    }
+    if (notes.length > 2000) return json({ success: false, error: "Admin notes must be 2,000 characters or fewer." }, 400);
+    const existing = await env.DB.prepare("SELECT id FROM releases WHERE id = ?").bind(id).first();
+    if (!existing) return json({ success: false, error: "Release submission not found." }, 404);
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      "UPDATE releases SET status = ?, admin_notes = ?, approved_at = ?, updated_at = ? WHERE id = ?"
+    ).bind(status, notes || null, status === "approved" ? now : null, now, id).run();
+    return json({ success: true, message: "Release review updated." });
+  } catch {
+    return json({ success: false, error: "Could not update release review." }, 503);
+  }
+}
+
 async function deleteVerificationTestArtist(request, env) {
   if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
   if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
@@ -714,6 +773,11 @@ async function registerArtist(request, env) {
 
     if (requestUrl.pathname === "/api/admin/access") {
       return adminAccess(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/admin/releases") {
+      if (request.method === "POST") return updateAdminRelease(request, env);
+      return adminReleases(request, env);
     }
 
     if (requestUrl.pathname === "/api/admin/artists") {
