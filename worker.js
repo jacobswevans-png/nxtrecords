@@ -152,21 +152,18 @@ async function deleteVerificationTestArtist(request, env) {
     if (!target) return json({ success: false, error: "The verification test account was not found." }, 404);
     const releaseColumnsResult = await env.DB.prepare('PRAGMA table_info("releases")').all();
     const releaseColumns = (releaseColumnsResult.results || []).map(column => column.name);
-    if (!releaseColumns.includes("user_id")) {
-      const releaseForeignKeys = await env.DB.prepare('PRAGMA foreign_key_list("releases")').all();
-      const profileColumnsResult = await env.DB.prepare('PRAGMA table_info("artist_profiles")').all();
-      const profileColumns = (profileColumnsResult.results || []).map(column => column.name);
+    const releaseForeignKeysResult = await env.DB.prepare('PRAGMA foreign_key_list("releases")').all();
+    const releaseForeignKeys = releaseForeignKeysResult.results || [];
+    const artistIdReferencesUser = releaseColumns.includes("artist_id") &&
+      releaseForeignKeys.some(key => key.from === "artist_id" && key.table === "users" && key.to === "id");
+    if (!artistIdReferencesUser) {
       return json({
         success: false,
-        error: "The test account was not deleted. Release ownership schema check required.",
-        diagnostic: JSON.stringify({
-          releases_columns: releaseColumns,
-          releases_foreign_keys: releaseForeignKeys.results || [],
-          artist_profiles_columns: profileColumns
-        })
+        error: "The test account was not deleted. Release ownership relationship could not be verified.",
+        diagnostic: JSON.stringify({ releases_columns: releaseColumns, releases_foreign_keys: releaseForeignKeys })
       }, 409);
     }
-    const release = await env.DB.prepare("SELECT id FROM releases WHERE user_id = ? LIMIT 1").bind(target.id).first();
+    const release = await env.DB.prepare("SELECT id FROM releases WHERE artist_id = ? LIMIT 1").bind(target.id).first();
     if (release) return json({ success: false, error: "The test account has release records and cannot be safely removed automatically." }, 409);
     const schema = {};
     for (const table of ["email_verification_tokens", "sessions", "artist_profiles", "users"]) {
