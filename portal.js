@@ -4,6 +4,9 @@
  const loginForm=document.getElementById('login-form');
  const loginMessage=document.getElementById('login-message');
  const loginButton=document.getElementById('login-submit');
+ const registerForm=document.getElementById('register-form');
+ const registerMessage=document.getElementById('register-message');
+ const registerButton=document.getElementById('register-submit');
  if(!authPanel||!portalContent||!loginForm)return;
  const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  async function showAccount(){
@@ -35,6 +38,25 @@
    portalContent.hidden=true;
    if(loginMessage)loginMessage.textContent=error.message||'Could not load your account.';
   }
+ }
+ if(registerForm){
+  registerForm.addEventListener('submit',async event=>{
+   event.preventDefault();
+   const form=new FormData(registerForm);
+   const email=String(form.get('email')||'').trim().toLowerCase();
+   const password=String(form.get('password')||'');
+   const confirm=String(form.get('confirm_password')||'');
+   if(password!==confirm){registerMessage.textContent='Your passwords do not match.';return;}
+   registerButton.disabled=true;registerMessage.textContent='Creating your account…';
+   try{
+    const response=await fetch('/api/auth/register',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.error||'Registration could not be completed.');
+    registerForm.reset();
+    registerMessage.textContent=data.message||'Account created. Check your inbox for the verification email.';
+   }catch(error){registerMessage.textContent=error.message||'Registration could not be completed.';}
+   finally{registerButton.disabled=false;}
+  });
  }
  loginForm.addEventListener('submit',async event=>{
   event.preventDefault();
