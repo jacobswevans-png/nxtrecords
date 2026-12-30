@@ -77,6 +77,37 @@ async function getSessionUser(request, env) {
   ).bind(tokenHash, new Date().toISOString()).first();
 }
 
+async function saveArtistProfile(request, env) {
+  if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (!(request.headers.get("content-type") || "").includes("application/json")) {
+      return json({ success: false, error: "JSON request required." }, 415);
+    }
+    const raw = await request.text();
+    if (raw.length > 8192) return json({ success: false, error: "Profile details are too long." }, 413);
+    let body;
+    try { body = JSON.parse(raw); } catch { return json({ success: false, error: "Invalid request." }, 400); }
+    const artistName = typeof body.artist_name === "string" ? body.artist_name.trim() : "";
+    const biography = typeof body.biography === "string" ? body.biography.trim() : "";
+    const country = typeof body.country === "string" ? body.country.trim() : "";
+    if (artistName.length < 2 || artistName.length > 80) {
+      return json({ success: false, error: "Artist name must be between 2 and 80 characters." }, 400);
+    }
+    if (biography.length > 1000 || country.length > 80) {
+      return json({ success: false, error: "Biography or country is too long." }, 400);
+    }
+    await env.DB.prepare(
+      "INSERT INTO artist_profiles (user_id, artist_name, biography, country) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET artist_name = excluded.artist_name, biography = excluded.biography, country = excluded.country"
+    ).bind(account.id, artistName, biography || null, country || null).run();
+    return json({ success: true, message: "Artist profile saved." });
+  } catch {
+    return json({ success: false, error: "Could not save your artist profile." }, 503);
+  }
+}
+
 async function getArtistProfile(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -472,6 +503,7 @@ async function registerArtist(request, env) {
     }
 
     if (requestUrl.pathname === "/api/artist/profile") {
+      if (request.method === "POST") return saveArtistProfile(request, env);
       return getArtistProfile(request, env);
     }
 
