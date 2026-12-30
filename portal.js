@@ -74,6 +74,26 @@
   finally{loginButton.disabled=false;}
  });
  (async()=>{
+  const statusNode=document.getElementById('registration-status');
+  if(registerForm&&statusNode){
+   try{
+    const response=await fetch('/api/auth/registration-status',{credentials:'same-origin',cache:'no-store'});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error('Registration availability could not be checked.');
+    if(data.registration_open){
+     registerForm.hidden=false;
+     statusNode.textContent='Create an artist account. You will need to verify your email address before signing in.';
+    }else{
+     registerForm.hidden=true;
+     statusNode.textContent='Artist registration is currently closed while NXT Records completes testing. New accounts will require email verification before sign-in is available.';
+    }
+   }catch(error){
+    registerForm.hidden=true;
+    statusNode.textContent=error.message||'Registration is temporarily unavailable.';
+   }
+  }
+ })();
+ (async()=>{
   try{
    const response=await fetch('/api/auth/me',{credentials:'same-origin',cache:'no-store'});
    if(response.ok){const data=await response.json();if(data.authenticated){await showAccount();return;}}
