@@ -47,6 +47,59 @@ async function sha256Base64Url(value) {
   return toBase64Url(new Uint8Array(digest));
 }
 
+function readCookie(request, name) {
+  const cookieHeader = request.headers.get("Cookie") || "";
+  for (const part of cookieHeader.split(";")) {
+    const index = part.indexOf("=");
+    if (index < 0) continue;
+    if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+  }
+  return "";
+}
+
+async function getSessionUser(request, env) {
+  if (!env.DB) return null;
+  const token = readCookie(request, "nxt_session");
+  if (!/^[A-Za-z0-9_-]{40,50}$/.test(token)) return null;
+  const tokenHash = await sha256Base64Url(token);
+  return await env.DB.prepare(
+    "SELECT users.id, users.email, users.role FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.revoked_at IS NULL AND sessions.expires_at > ? AND users.account_status = 'active' AND users.email_verified_at IS NOT NULL"
+  ).bind(tokenHash, new Date().toISOString()).first();
+}
+
+async function authMe(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const user = await getSessionUser(request, env);
+    if (!user) return json({ success: false, authenticated: false }, 401);
+    return json({ success: true, authenticated: true, account: user });
+  } catch {
+    return json({ success: false, error: "Could not check your session." }, 503);
+  }
+}
+
+async function logoutArtist(request, env) {
+  if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const token = readCookie(request, "nxt_session");
+    if (token && env.DB) {
+      const tokenHash = await sha256Base64Url(token);
+      await env.DB.prepare(
+        "UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL"
+      ).bind(new Date().toISOString(), tokenHash).run();
+    }
+    return new Response(JSON.stringify({ success: true, message: "Signed out." }), {
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Set-Cookie": "nxt_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"
+      }
+    });
+  } catch {
+    return json({ success: false, error: "Could not sign out. Please try again." }, 503);
+  }
+}
+
 async function loginArtist(request, env) {
   if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
   if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
@@ -383,6 +436,14 @@ async function registerArtist(request, env) {
       } catch {
         return new Response("Verification could not be completed. Please try again later.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
       }
+    }
+
+    if (requestUrl.pathname === "/api/auth/me") {
+      return authMe(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/auth/logout") {
+      return logoutArtist(request, env);
     }
 
     if (requestUrl.pathname === "/api/auth/login") {
