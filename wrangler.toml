@@ -6,3 +6,4 @@ compatibility_date = "2026-12-30"
 [assets]
 directory = "."
 binding = "ASSETS"
+# NXT Records deployment update
