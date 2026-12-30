@@ -195,7 +195,8 @@ async function updateAdminRelease(request, env) {
       "UPDATE releases SET status = ?, admin_notes = ?, approved_at = ?, updated_at = ? WHERE id = ?"
     ).bind(status, notes || null, status === "approved" ? now : null, now, id).run();
     return json({ success: true, message: "Release review updated." });
-  } catch {
+  } catch (error) {
+    console.error("Admin release review update failed:", error);
     return json({ success: false, error: "Could not update release review." }, 503);
   }
 }
