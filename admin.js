@@ -36,7 +36,7 @@
      try{
       const response=await fetch('/api/admin/delete-verification-test',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'}});
       const data=await response.json().catch(()=>({}));
-      if(!response.ok)throw new Error(data.error||'Could not remove test account.');
+      if(!response.ok)throw new Error([data.error,data.diagnostic].filter(Boolean).join(' — ')||'Could not remove test account.');
       await loadArtists();
      }catch(error){
       window.alert(error.message||'Could not remove test account.');
