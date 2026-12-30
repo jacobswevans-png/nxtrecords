@@ -12,7 +12,17 @@
 <div class="form-actions"><button class="button button-light" type="submit" id="login-submit">Sign in ↗</button></div>
 <p id="login-message" class="form-note" role="status" aria-live="polite"></p>
 </form>
-<p class="form-note">New artist registration is not open yet. Please contact NXT Records if you need account access.</p>
+<section class="portal-section form-panel" style="margin-top:22px">
+<div class="section-tag">NEW TO NXT RECORDS?</div><h2>Artist registration.</h2>
+<p class="form-note">Artist registration is currently closed while we complete testing. New accounts will require email verification before sign-in is available.</p>
+<form id="register-form" class="submission-form" hidden>
+<label>Email address<input type="email" name="email" autocomplete="email" required maxlength="254" placeholder="you@example.com"></label>
+<label>Create password<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128" placeholder="At least 12 characters"></label>
+<label>Confirm password<input type="password" name="confirm_password" autocomplete="new-password" required minlength="12" maxlength="128" placeholder="Enter your password again"></label>
+<div class="form-actions"><button class="button button-light" type="submit" id="register-submit">Create artist account ↗</button></div>
+<p id="register-message" class="form-note" role="status" aria-live="polite"></p>
+</form>
+</section>
 </section>
 <div id="portal-content" hidden>
 <div class="portal-heading"><div><div class="eyebrow"><span class="dot"></span> NXT RECORDS • ARTIST SERVICES</div><h1>Artist <span>portal.</span></h1><p class="lead">Your secure artist account.</p></div><div class="user-chip" id="account-chip"></div></div>
