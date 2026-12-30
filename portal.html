@@ -19,8 +19,13 @@
 <section class="portal-section form-panel">
 <div class="section-tag">01 / YOUR ACCOUNT</div><h2>Account details</h2>
 <div class="integration-row"><div><b>Email address</b><small id="account-email">Loading…</small></div><span class="pill">Verified</span></div>
-<div class="integration-row"><div><b>Artist profile</b><small id="artist-profile-status">No artist profile has been created yet.</small></div><span class="pill">Profile</span></div>
+<form id="artist-profile-form" class="submission-form">
+<label>Artist name *<input name="artist_name" required minlength="2" maxlength="80" placeholder="Your artist or stage name"></label>
+<label>Biography<textarea name="biography" rows="4" maxlength="1000" placeholder="A short biography for your NXT Records artist profile"></textarea></label>
+<label>Country<input name="country" maxlength="80" placeholder="e.g. United Kingdom"></label>
+<div class="form-actions"><button class="button button-light" id="profile-save" type="submit">Save profile ↗</button></div>
 <p id="profile-message" class="form-note" role="status" aria-live="polite"></p>
+</form>
 </section>
 <section class="portal-section form-panel">
 <div class="section-tag">02 / RELEASES</div><h2>Your catalogue</h2>
