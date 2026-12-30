@@ -21,6 +21,7 @@
    if(chip)chip.innerHTML='<span class="avatar">N</span><span><b>'+escapeHtml(email)+'</b><small>Verified artist account</small></span><button type="button" id="signout-button" class="mini-button">Sign out</button>';
    const emailNode=document.getElementById('account-email');
    if(emailNode)emailNode.textContent=email;
+   loadReleases();
    const profileForm=document.getElementById('artist-profile-form');
    if(profileForm){
     const p=data.profile||{};
@@ -56,6 +57,55 @@
     registerMessage.textContent=data.message||'Account created. Check your inbox for the verification email.';
    }catch(error){registerMessage.textContent=error.message||'Registration could not be completed.';}
    finally{registerButton.disabled=false;}
+  });
+ }
+
+ const releaseForm=document.getElementById('release-form');
+ const releaseList=document.getElementById('release-list');
+ const releaseMessage=document.getElementById('release-message');
+ const releaseButton=document.getElementById('release-submit');
+ function renderReleases(releases){
+  if(!releaseList)return;
+  releaseList.replaceChildren();
+  if(!releases.length){
+   const empty=document.createElement('div');empty.className='empty-state';empty.textContent='You have not submitted any releases yet.';releaseList.append(empty);return;
+  }
+  releases.forEach(release=>{
+   const item=document.createElement('article');item.className='release-item';
+   const details=document.createElement('div');
+   const title=document.createElement('strong');title.textContent=release.title||'Untitled release';
+   const meta=document.createElement('p');meta.textContent=(release.release_type||'Release').toUpperCase()+' · '+(release.genre||'Genre not set')+' · '+(release.release_date||'Date not set');
+   const state=document.createElement('small');state.textContent='Status: '+(release.status||'submitted').replace(/_/g,' ');
+   details.append(title,meta,state);item.append(details);releaseList.append(item);
+  });
+ }
+ async function loadReleases(){
+  if(!releaseList)return;
+  try{
+   const response=await fetch('/api/artist/releases',{credentials:'same-origin',cache:'no-store'});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(data.error||'Could not load releases.');
+   renderReleases(Array.isArray(data.releases)?data.releases:[]);
+  }catch(error){releaseList.textContent=error.message||'Could not load releases.';}
+ }
+ if(releaseForm){
+  releaseForm.addEventListener('submit',async event=>{
+   event.preventDefault();
+   releaseButton.disabled=true;releaseMessage.textContent='Submitting release details…';
+   const form=new FormData(releaseForm);
+   try{
+    const response=await fetch('/api/artist/releases',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+     title:form.get('title'),release_type:form.get('release_type'),genre:form.get('genre'),
+     release_date:form.get('release_date'),upc:form.get('upc'),
+     copyright_year:Number(form.get('copyright_year')),copyright_owner:form.get('copyright_owner')
+    })});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.error||'Could not submit release details.');
+    releaseForm.reset();
+    releaseMessage.textContent=data.message||'Release details submitted.';
+    await loadReleases();
+   }catch(error){releaseMessage.textContent=error.message||'Could not submit release details.';}
+   finally{releaseButton.disabled=false;}
   });
  }
  loginForm.addEventListener('submit',async event=>{
