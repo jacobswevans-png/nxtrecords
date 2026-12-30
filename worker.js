@@ -47,6 +47,16 @@ async function sha256Base64Url(value) {
   return toBase64Url(new Uint8Array(digest));
 }
 
+function isSameOriginRequest(request) {
+  const origin = request.headers.get("Origin");
+  if (!origin) return false;
+  try {
+    return new URL(origin).origin === new URL(request.url).origin;
+  } catch {
+    return false;
+  }
+}
+
 function readCookie(request, name) {
   const cookieHeader = request.headers.get("Cookie") || "";
   for (const part of cookieHeader.split(";")) {
@@ -80,6 +90,7 @@ async function authMe(request, env) {
 
 async function logoutArtist(request, env) {
   if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
   try {
     const token = readCookie(request, "nxt_session");
     if (token && env.DB) {
@@ -102,6 +113,7 @@ async function logoutArtist(request, env) {
 
 async function loginArtist(request, env) {
   if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
   if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
     return json({ success: false, error: "Send a JSON request." }, 415);
   }
@@ -201,6 +213,9 @@ async function registerArtist(request, env) {
 
   if (request.method !== "POST") {
     return json({ success: false, error: "Method not allowed." }, 405);
+  }
+  if (!isSameOriginRequest(request)) {
+    return json({ success: false, error: "Request origin could not be verified." }, 403);
   }
 
   if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
