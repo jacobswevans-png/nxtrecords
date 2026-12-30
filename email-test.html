@@ -16,7 +16,8 @@
 <form id="testForm">
 <label for="token">Email test token</label>
 <input id="token" type="password" autocomplete="off" required placeholder="Paste your private token">
-<button id="send" type="submit">Send test email</button>
+<button id="send" type="submit">Send basic test email</button>
+<button id="verify" type="button">Send verification-flow test</button>
 </form>
 <div id="status" role="status" aria-live="polite"></div>
 <p class="note">The token is sent only to the NXT Records Worker and is not saved by this page. Do not share it with anyone.</p>
@@ -26,6 +27,7 @@ const form=document.getElementById("testForm");
 const tokenInput=document.getElementById("token");
 const button=document.getElementById("send");
 const statusBox=document.getElementById("status");
+const verifyButton=document.getElementById("verify");
 form.addEventListener("submit",async(event)=>{
  event.preventDefault();
  const token=tokenInput.value.trim();
@@ -46,6 +48,18 @@ form.addEventListener("submit",async(event)=>{
   tokenInput.value="";
   button.disabled=false;
  }
+});
+verifyButton.addEventListener("click",async()=>{
+ const token=tokenInput.value.trim();
+ if(!token){statusBox.textContent="Enter your private test token first.";return;}
+ verifyButton.disabled=true;
+ statusBox.textContent="Creating a temporary test account and sending its verification link…";
+ try{
+  const response=await fetch("/api/email/verification-test",{method:"POST",headers:{"Authorization":"Bearer "+token}});
+  const result=await response.json().catch(()=>({}));
+  statusBox.textContent=response.ok&&result.success?"Success: verification test email sent. Check your inbox and spam folder.": "Test failed ("+response.status+"): "+(result.error||"Unexpected response.");
+ }catch{statusBox.textContent="Could not reach the Worker. Check your connection and try again."}
+ finally{tokenInput.value="";verifyButton.disabled=false;}
 });
 </script>
 </body>
