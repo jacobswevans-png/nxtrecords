@@ -683,6 +683,11 @@ async function registerArtist(request, env) {
       return loginArtist(request, env);
     }
 
+    if (requestUrl.pathname === "/api/auth/registration-status") {
+      if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+      return json({ success: true, registration_open: env.REGISTRATION_ENABLED === "true" });
+    }
+
     if (requestUrl.pathname === "/api/auth/register") {
       return registerArtist(request, env);
     }
