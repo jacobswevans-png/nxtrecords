@@ -152,6 +152,17 @@ async function deleteVerificationTestArtist(request, env) {
     if (!target) return json({ success: false, error: "The verification test account was not found." }, 404);
     const release = await env.DB.prepare("SELECT id FROM releases WHERE user_id = ? LIMIT 1").bind(target.id).first();
     if (release) return json({ success: false, error: "The test account has release records and cannot be safely removed automatically." }, 409);
+    const schema = {};
+    for (const table of ["email_verification_tokens", "sessions", "artist_profiles", "users"]) {
+      const columns = await env.DB.prepare(`PRAGMA table_info("${table}")`).all();
+      schema[table] = (columns.results || []).map(column => column.name);
+    }
+    if (!schema.email_verification_tokens.includes("user_id")) {
+      return json({ success: false, error: "The test account was not deleted. Database schema check required.", diagnostic: "email_verification_tokens columns: " + schema.email_verification_tokens.join(", ") }, 409);
+    }
+    if (!schema.sessions.includes("user_id") || !schema.artist_profiles.includes("user_id") || !schema.users.includes("id") || !schema.users.includes("role")) {
+      return json({ success: false, error: "The test account was not deleted. Database schema check required.", diagnostic: JSON.stringify(schema) }, 409);
+    }
     await env.DB.batch([
       env.DB.prepare("DELETE FROM email_verification_tokens WHERE user_id = ?").bind(target.id),
       env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(target.id),
