@@ -15,3 +15,6 @@ binding = "ASSETS"
 enabled = true
 invocation_logs = true
 persist = true
+
+[vars]
+RESEND_TEST_TO = "jacobswevans@gmail.com"
