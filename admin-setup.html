@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>NXT Records — Administrator setup</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;padding:28px 16px;background:#101114;color:#f5f5f5;font:16px system-ui,sans-serif}
+    main{max-width:460px;margin:7vh auto;padding:24px;background:#1b1c20;border:1px solid #383a40;border-radius:16px}
+    h1{font-size:24px;margin:0 0 8px}p{color:#c4c5ca;line-height:1.5}
+    label{display:block;margin:18px 0 7px;font-weight:600}input{width:100%;padding:13px;border-radius:9px;border:1px solid #555861;background:#101114;color:white;font:inherit}
+    button{margin-top:22px;width:100%;padding:14px;border:0;border-radius:9px;background:#fff;color:#111;font-weight:700;font-size:16px}
+    #result{overflow-wrap:anywhere;margin-top:18px;white-space:pre-wrap}
+  </style>
+</head>
+<body>
+<main>
+  <h1>NXT Records</h1>
+  <p>One-time administrator setup. Enter your Cloudflare bootstrap secret and choose a strong password. These values are sent directly to the NXT Records Worker over HTTPS and are not saved on this page.</p>
+  <form id="setup-form">
+    <label for="token">Bootstrap secret</label>
+    <input id="token" type="password" autocomplete="off" required>
+    <label for="email">Administrator email</label>
+    <input id="email" type="email" autocomplete="email" required>
+    <label for="password">Administrator password (14–128 characters)</label>
+    <input id="password" type="password" minlength="14" maxlength="128" autocomplete="new-password" required>
+    <button type="submit">Create administrator account</button>
+  </form>
+  <p id="result" role="status"></p>
+</main>
+<script>
+document.getElementById("setup-form").addEventListener("submit", async function(event) {
+  event.preventDefault();
+  const tokenInput = document.getElementById("token");
+  const passwordInput = document.getElementById("password");
+  const result = document.getElementById("result");
+  const button = this.querySelector("button");
+  button.disabled = true;
+  result.textContent = "Creating administrator account…";
+  try {
+    const response = await fetch("/api/admin/bootstrap", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + tokenInput.value
+      },
+      body: JSON.stringify({
+        email: document.getElementById("email").value,
+        password: passwordInput.value
+      })
+    });
+    const data = await response.json();
+    tokenInput.value = "";
+    passwordInput.value = "";
+    result.textContent = data.message || data.error || "Setup request completed.";
+    if (response.ok) this.reset();
+  } catch {
+    result.textContent = "Request failed. Check your connection and try again.";
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
