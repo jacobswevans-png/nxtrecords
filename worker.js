@@ -77,6 +77,24 @@ async function getSessionUser(request, env) {
   ).bind(tokenHash, new Date().toISOString()).first();
 }
 
+async function getArtistProfile(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    const profile = await env.DB.prepare(
+      "SELECT artist_name, legal_name, biography, country FROM artist_profiles WHERE user_id = ?"
+    ).bind(account.id).first();
+    return json({
+      success: true,
+      account: { id: account.id, email: account.email, role: account.role },
+      profile: profile || null
+    });
+  } catch {
+    return json({ success: false, error: "Could not load your artist profile." }, 503);
+  }
+}
+
 async function authMe(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -451,6 +469,10 @@ async function registerArtist(request, env) {
       } catch {
         return new Response("Verification could not be completed. Please try again later.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
       }
+    }
+
+    if (requestUrl.pathname === "/api/artist/profile") {
+      return getArtistProfile(request, env);
     }
 
     if (requestUrl.pathname === "/api/auth/me") {
