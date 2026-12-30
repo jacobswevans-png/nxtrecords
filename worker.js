@@ -341,8 +341,13 @@ async function bootstrapAdmin(request, env) {
     if (!createdAdmin) return json({ success: false, error: "Administrator setup could not be completed. Please retry or contact support." }, 409);
     return json({ success: true, message: "NXT Records administrator account created. You can now sign in." }, 201);
   } catch (error) {
-    console.error("NXT admin bootstrap database operation failed:", error);
-    return json({ success: false, error: "Administrator setup could not be completed because of a database error." }, 500);
+    const diagnostic = String(error?.message || error || "Unknown database error").replace(/[\\r\\n]+/g, " ").slice(0, 180);
+    console.error("NXT admin bootstrap database operation failed:", diagnostic);
+    return json({
+      success: false,
+      error: "Administrator setup database error.",
+      diagnostic
+    }, 500);
   }
 }
 
