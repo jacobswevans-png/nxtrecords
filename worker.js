@@ -339,7 +339,7 @@ async function uploadArtistReleaseFile(request, env) {
     if (!["audio", "artwork"].includes(fileType)) return json({ success: false, error: "Choose audio or artwork." }, 400);
     if (!(file instanceof File) || !file.size) return json({ success: false, error: "Choose a file to upload." }, 400);
     const maxSize = fileType === "audio" ? 50 * 1024 * 1024 : 10 * 1024 * 1024;
-    if (file.size > maxSize) return json({ success: false, error: fileType === "audio" ? "WAV files must be 50 MB or smaller for this upload stage." : "Artwork must be 10 MB or smaller." }, 413);
+    if (file.size > maxSize) return json({ success: false, error: fileType === "audio" ? "WAV and MP3 files must be 50 MB or smaller for this upload stage." : "Artwork must be 10 MB or smaller." }, 413);
 
     const release = await env.DB.prepare(
       "SELECT id, status FROM releases WHERE id = ? AND artist_id = ?"
@@ -358,10 +358,17 @@ async function uploadArtistReleaseFile(request, env) {
       const isWav = lowerName.endsWith(".wav") && bytes.length >= 12 &&
         String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
         String.fromCharCode(...bytes.slice(8, 12)) === "WAVE";
-      if (!isWav || (mime && !["audio/wav", "audio/wave", "audio/x-wav", "application/octet-stream"].includes(mime))) {
-        return json({ success: false, error: "Please upload a valid WAV audio file." }, 400);
+      const isMp3 = lowerName.endsWith(".mp3") && bytes.length >= 3 &&
+        (String.fromCharCode(...bytes.slice(0, 3)) === "ID3" ||
+          (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0));
+      if ((!isWav && !isMp3) || (mime && !(
+        ["audio/wav", "audio/wave", "audio/x-wav"].includes(mime) && isWav ||
+        ["audio/mpeg", "audio/mp3"].includes(mime) && isMp3 ||
+        mime === "application/octet-stream"
+      ))) {
+        return json({ success: false, error: "Please upload a valid WAV or MP3 audio file." }, 400);
       }
-      contentType = "audio/wav";
+      contentType = isMp3 ? "audio/mpeg" : "audio/wav";
     } else {
       const isPng = bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71;
       const isJpeg = bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
