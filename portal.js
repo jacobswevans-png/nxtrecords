@@ -75,7 +75,7 @@
    const details=document.createElement('div');
    const title=document.createElement('strong');title.textContent=release.title||'Untitled release';
    const meta=document.createElement('p');meta.textContent=(release.release_type||'Release').toUpperCase()+' · '+(release.genre||'Genre not set')+' · '+(release.release_date||'Date not set');
-   const state=document.createElement('small');state.textContent='Status: '+(release.status||'submitted').replace(/_/g,' ');
+   const state=document.createElement('small');const statusLabels={submitted:'Submitted for review',under_review:'Under review',approved:'Approved — awaiting distribution',rejected:'Not approved',delivered:'Sent to distributor',live:'Live on streaming platforms'};state.textContent='Status: '+(statusLabels[release.status]||String(release.status||'submitted').replace(/_/g,' '));
    details.append(title,meta,state);item.append(details);releaseList.append(item);
   });
  }
