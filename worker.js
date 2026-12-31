@@ -1195,7 +1195,11 @@ async function registerArtist(request, env) {
       return deleteVerificationTestArtist(request, env);
     }
 
-    if (requestUrl.pathname === "/api/artist/royalties") {\n      return artistRoyalties(request, env);\n    }\n\n    if (requestUrl.pathname === "/api/artist/releases") {
+    if (requestUrl.pathname === "/api/artist/royalties") {
+      return artistRoyalties(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/artist/releases") {
       if (request.method === "POST") return submitArtistRelease(request, env);
       return listArtistReleases(request, env);
     }
