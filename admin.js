@@ -68,13 +68,13 @@
    const meta=document.createElement('p');meta.textContent=(release.release_type||'Release').toUpperCase()+' · '+(release.genre||'')+' · Planned: '+(release.release_date||'Not set');
    const codes=document.createElement('small');codes.textContent='UPC/EAN: '+(release.upc||'Not supplied')+' · © '+(release.copyright_year||'')+' '+(release.copyright_owner||'');
    const current=document.createElement('small');current.textContent='Current status: '+(release.status||'submitted').replace(/_/g,' ');
-   const label=document.createElement('label');label.textContent='Review status';
+   const label=document.createElement('label');label.textContent='Release workflow status';
    const select=document.createElement('select');
-   [['submitted','Submitted'],['under_review','In review'],['approved','Approved'],['rejected','Rejected']].forEach(([value,textValue])=>{const option=document.createElement('option');option.value=value;option.textContent=textValue;select.append(option);});
+   [['submitted','Submitted'],['under_review','In review'],['approved','Approved — ready for delivery'],['rejected','Rejected'],['delivered','Sent to distributor'],['live','Live on streaming platforms']].forEach(([value,textValue])=>{const option=document.createElement('option');option.value=value;option.textContent=textValue;select.append(option);});
    select.value=release.status||'submitted';
    const noteLabel=document.createElement('label');noteLabel.textContent='Internal admin notes';
    const notes=document.createElement('textarea');notes.rows=3;notes.maxLength=2000;notes.placeholder='Add review notes (optional)…';notes.value=release.admin_notes||'';
-   const save=document.createElement('button');save.type='button';save.className='button button-outline';save.textContent='Save review';
+   const save=document.createElement('button');save.type='button';save.className='button button-outline';save.textContent='Save release status';
    const message=document.createElement('small');message.setAttribute('role','status');
    save.addEventListener('click',async()=>{
     save.disabled=true;message.textContent='Saving…';
