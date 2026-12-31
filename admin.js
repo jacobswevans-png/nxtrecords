@@ -97,8 +97,7 @@
     .then(data=>{
      filesBox.replaceChildren();
      const files=Array.isArray(data.files)?data.files:[];
-     if(!files.length){filesStatus.textContent='No audio or artwork uploaded yet.';return;}
-     filesStatus.textContent=files.length+' file'+(files.length===1?'':'s')+' uploaded.';
+     filesStatus.textContent=files.length?files.length+' file'+(files.length===1?'':'s')+' uploaded.':'No audio or artwork uploaded yet.';
      const checksHeading=document.createElement('strong');checksHeading.textContent='Basic release-readiness checks';checksHeading.style.display='block';checksHeading.style.marginTop='14px';
      const checksList=document.createElement('ul');checksList.style.margin='8px 0 14px';checksList.style.paddingLeft='20px';
      const hasAudio=files.some(file=>file.file_type==='audio');
