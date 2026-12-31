@@ -173,6 +173,28 @@ async function adminRoyalties(request, env) {
   }
 }
 
+async function artistRoyalties(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "artist") return json({ success: false, error: "Artist account required." }, 403);
+    const result = await env.DB.prepare(
+      `SELECT royalty_entries.id, royalty_entries.period, royalty_entries.gross_amount,
+              royalty_entries.deductions, royalty_entries.net_amount, royalty_entries.currency,
+              royalty_entries.payment_status, royalty_entries.created_at, royalty_entries.paid_at,
+              releases.title AS release_title
+       FROM royalty_entries JOIN releases ON releases.id = royalty_entries.release_id
+       WHERE releases.artist_id = ?
+       ORDER BY royalty_entries.period DESC, royalty_entries.created_at DESC LIMIT 200`
+    ).bind(account.id).all();
+    return json({ success: true, entries: result.results || [] });
+  } catch (error) {
+    console.error("Artist royalties failed:", error?.message || String(error));
+    return json({ success: false, error: "Could not load your royalty statements." }, 503);
+  }
+}
+
 async function adminAccess(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -1173,7 +1195,7 @@ async function registerArtist(request, env) {
       return deleteVerificationTestArtist(request, env);
     }
 
-    if (requestUrl.pathname === "/api/artist/releases") {
+    if (requestUrl.pathname === "/api/artist/royalties") {\n      return artistRoyalties(request, env);\n    }\n\n    if (requestUrl.pathname === "/api/artist/releases") {
       if (request.method === "POST") return submitArtistRelease(request, env);
       return listArtistReleases(request, env);
     }
