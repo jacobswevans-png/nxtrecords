@@ -184,16 +184,16 @@ async function updateAdminRelease(request, env) {
     const status = typeof body.status === "string" ? body.status.trim().toLowerCase() : "";
     const notes = typeof body.admin_notes === "string" ? body.admin_notes.trim() : "";
     if (!id || id.length > 80) return json({ success: false, error: "Invalid release ID." }, 400);
-    if (!["submitted", "under_review", "approved", "rejected"].includes(status)) {
-      return json({ success: false, error: "Choose a valid review status." }, 400);
+    if (!["submitted", "under_review", "approved", "rejected", "delivered", "live"].includes(status)) {
+      return json({ success: false, error: "Choose a valid release workflow status." }, 400);
     }
     if (notes.length > 2000) return json({ success: false, error: "Admin notes must be 2,000 characters or fewer." }, 400);
     const existing = await env.DB.prepare("SELECT id FROM releases WHERE id = ?").bind(id).first();
     if (!existing) return json({ success: false, error: "Release submission not found." }, 404);
     const now = new Date().toISOString();
     await env.DB.prepare(
-      "UPDATE releases SET status = ?, admin_notes = ?, approved_at = ?, updated_at = ? WHERE id = ?"
-    ).bind(status, notes || null, status === "approved" ? now : null, now, id).run();
+      "UPDATE releases SET status = ?, admin_notes = ?, approved_at = CASE WHEN ? = 'approved' THEN ? WHEN ? IN ('delivered', 'live') THEN approved_at ELSE NULL END, updated_at = ? WHERE id = ?"
+    ).bind(status, notes || null, status, now, status, now, id).run();
     return json({ success: true, message: "Release review updated." });
   } catch (error) {
     const diagnostic = error?.message || error?.cause?.message || String(error);
