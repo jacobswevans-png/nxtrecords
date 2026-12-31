@@ -151,6 +151,69 @@
   }catch(error){releaseStatus.textContent=error.message||'Could not load release submissions.';releaseList.replaceChildren();}
   finally{if(refreshReleases)refreshReleases.disabled=false;}
  }
+ const deliveryList=document.getElementById('delivery-release-list');
+ const deliveryStatus=document.getElementById('delivery-load-status');
+ const refreshDelivery=document.getElementById('refresh-delivery');
+
+ function renderDeliveryCentre(releases){
+  if(!deliveryList)return;
+  deliveryList.replaceChildren();
+  if(!releases.length){deliveryStatus.textContent='No approved releases are waiting for delivery.';return;}
+  deliveryStatus.textContent=releases.length+' approved or delivered release'+(releases.length===1?'':'s')+' available.';
+  releases.forEach(release=>{
+   const item=document.createElement('article');item.className='release-item';
+   const title=document.createElement('strong');title.textContent=release.title||'Untitled release';
+   const artist=document.createElement('p');artist.textContent=(release.artist_name||'Artist not set')+' · '+(release.email||'');
+   const meta=document.createElement('p');meta.textContent=(release.release_type||'Release').toUpperCase()+' · '+(release.genre||'')+' · Planned '+(release.release_date||'Not set');
+   const codes=document.createElement('small');codes.textContent='UPC/EAN: '+(release.upc||'Not supplied')+' · © '+(release.copyright_year||'')+' '+(release.copyright_owner||'');
+   const current=document.createElement('small');current.textContent='Label status: '+(release.status||'approved').replace(/_/g,' ');
+   const form=document.createElement('div');form.className='delivery-form';form.style.marginTop='14px';
+   const makeField=(labelText,value,placeholder,maxLength)=>{
+    const label=document.createElement('label');label.textContent=labelText;
+    const input=document.createElement('input');input.type='text';input.value=value||'';input.placeholder=placeholder;input.maxLength=maxLength;
+    label.append(input);form.append(label);return input;
+   };
+   const distributor=makeField('Distributor name',release.distributor_name,'e.g. Distribeats',120);
+   const reference=makeField('Distributor submission reference',release.distributor_reference,'Enter the reference supplied by your distributor',160);
+   const platformField=makeField('Streaming platforms (only once confirmed live)',release.platforms,'e.g. Spotify, Apple Music, YouTube Music',500);
+   const statusLabel=document.createElement('label');statusLabel.textContent='External delivery status';
+   const select=document.createElement('select');
+   [['not_submitted','Not submitted'],['submitted','Submitted to distributor'],['accepted','Accepted by distributor'],['delivered','Delivered to platforms'],['live','Confirmed live'],['rejected','Rejected by distributor']].forEach(([value,labelText])=>{const option=document.createElement('option');option.value=value;option.textContent=labelText;select.append(option);});
+   select.value=release.delivery_status||'not_submitted';statusLabel.append(select);form.append(statusLabel);
+   const noteLabel=document.createElement('label');noteLabel.textContent='Delivery notes';
+   const notes=document.createElement('textarea');notes.rows=3;notes.maxLength=2000;notes.placeholder='Optional internal notes…';notes.value=release.delivery_notes||'';noteLabel.append(notes);form.append(noteLabel);
+   const warning=document.createElement('small');warning.textContent='Only update this record after checking the distributor’s actual portal or confirmation. Saving here does not send files to a distributor.';warning.style.display='block';warning.style.margin='10px 0';
+   const save=document.createElement('button');save.type='button';save.className='button button-outline';save.textContent='Save delivery record';
+   const message=document.createElement('small');message.setAttribute('role','status');message.style.display='block';message.style.marginTop='8px';
+   save.addEventListener('click',async()=>{
+    save.disabled=true;message.textContent='Saving delivery record…';
+    try{
+     const response=await fetch('/api/admin/delivery-centre',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({release_id:release.id,distributor_name:distributor.value,distributor_reference:reference.value,delivery_status:select.value,platforms:platformField.value,notes:notes.value})});
+     const data=await response.json().catch(()=>({}));
+     if(!response.ok)throw new Error(data.error||'Could not save delivery record.');
+     message.textContent='Delivery record saved.';
+     current.textContent='Label status: '+(select.value==='live'?'live':select.value==='delivered'?'delivered':'approved');
+    }catch(error){message.textContent=error.message||'Could not save delivery record.';}
+    finally{save.disabled=false;}
+   });
+   form.append(warning,save,message);
+   item.append(title,artist,meta,codes,current,form);
+   deliveryList.append(item);
+  });
+ }
+ async function loadDeliveryCentre(){
+  if(!deliveryList)return;
+  deliveryStatus.textContent='Loading approved releases…';
+  if(refreshDelivery)refreshDelivery.disabled=true;
+  try{
+   const response=await fetch('/api/admin/delivery-centre',{credentials:'same-origin',cache:'no-store'});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(data.error||'Could not load delivery centre.');
+   renderDeliveryCentre(Array.isArray(data.releases)?data.releases:[]);
+  }catch(error){deliveryStatus.textContent=error.message||'Could not load delivery centre.';deliveryList.replaceChildren();}
+  finally{if(refreshDelivery)refreshDelivery.disabled=false;}
+ }
+
  async function loadArtists(){
   loadStatus.textContent='Loading artist accounts…';
   refresh.disabled=true;
@@ -175,6 +238,7 @@
    panel.hidden=true;
    loadArtists();
    loadReleases();
+   loadDeliveryCentre();
   })
   .catch(error=>{
    status.textContent=error.message||'Administrator access could not be verified.';
@@ -184,4 +248,5 @@
 
  if(refresh)refresh.addEventListener('click',loadArtists);
  if(refreshReleases)refreshReleases.addEventListener('click',loadReleases);
+ if(refreshDelivery)refreshDelivery.addEventListener('click',loadDeliveryCentre);
 })();
