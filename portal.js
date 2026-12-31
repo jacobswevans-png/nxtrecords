@@ -21,7 +21,7 @@
    if(chip)chip.innerHTML='<span class="avatar">N</span><span><b>'+escapeHtml(email)+'</b><small>Verified artist account</small></span><button type="button" id="signout-button" class="mini-button">Sign out</button>';
    const emailNode=document.getElementById('account-email');
    if(emailNode)emailNode.textContent=email;
-   loadReleases();
+   loadReleases();\n   loadRoyalties();
    const profileForm=document.getElementById('artist-profile-form');
    if(profileForm){
     const p=data.profile||{};
@@ -142,7 +142,32 @@
    renderReleases(Array.isArray(data.releases)?data.releases:[]);
   }catch(error){releaseList.textContent=error.message||'Could not load releases.';}
  }
- if(releaseForm){
+  async function loadRoyalties(){
+  const target=document.getElementById('artist-royalty-list');
+  if(!target)return;
+  target.textContent='Loading your royalty statements…';
+  try{
+   const response=await fetch('/api/artist/royalties',{credentials:'same-origin',cache:'no-store'});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(data.error||'Could not load royalty statements.');
+   const entries=Array.isArray(data.entries)?data.entries:[];
+   target.replaceChildren();
+   if(!entries.length){const empty=document.createElement('p');empty.className='form-note';empty.textContent='No royalty statements have been recorded for your releases yet.';target.append(empty);return;}
+   const money=value=>'£'+(Number(value||0)/100).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2});
+   const totals=entries.reduce((sum,e)=>{sum.net+=Number(e.net_amount||0);if(e.payment_status==='paid')sum.paid+=Number(e.net_amount||0);else sum.unpaid+=Number(e.net_amount||0);return sum;},{net:0,paid:0,unpaid:0});
+   const summary=document.createElement('p');summary.className='form-note';summary.textContent='Total net earnings: '+money(totals.net)+' · Paid: '+money(totals.paid)+' · Unpaid: '+money(totals.unpaid);target.append(summary);
+   entries.forEach(entry=>{
+    const card=document.createElement('article');card.className='release-item';
+    const details=document.createElement('div');
+    const title=document.createElement('strong');title.textContent=entry.release_title||'Release';
+    const period=document.createElement('p');period.className='form-note';period.textContent='Reporting period: '+(entry.period||'Not specified');
+    const amounts=document.createElement('p');amounts.className='form-note';amounts.textContent='Gross '+money(entry.gross_amount)+' · Deductions '+money(entry.deductions)+' · Net '+money(entry.net_amount);
+    const status=document.createElement('small');status.textContent='Payment status: '+(entry.payment_status==='paid'?'Paid':'Unpaid')+(entry.paid_at?' · '+new Date(entry.paid_at).toLocaleDateString('en-GB'):'');
+    details.append(title,period,amounts,status);card.append(details);target.append(card);
+   });
+  }catch(error){target.textContent=error.message||'Could not load royalty statements.';}
+ }
+if(releaseForm){
   releaseForm.addEventListener('submit',async event=>{
    event.preventDefault();
    releaseButton.disabled=true;releaseMessage.textContent='Submitting release details…';
