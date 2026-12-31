@@ -361,7 +361,22 @@
     const amounts=document.createElement('p');amounts.textContent='Gross £'+(entry.gross_amount/100).toFixed(2)+' · Deductions £'+(entry.deductions/100).toFixed(2)+' · Net £'+(entry.net_amount/100).toFixed(2);
     const state=document.createElement('small');state.textContent='Payment status: '+entry.payment_status+' · Currency: '+entry.currency;
     card.append(heading,period,amounts,state);
+    if(entry.paid_at){const paid=document.createElement('small');paid.textContent='Paid on '+new Date(entry.paid_at).toLocaleDateString();card.append(paid);}
     if(entry.notes){const note=document.createElement('p');note.textContent=entry.notes;card.append(note);}
+    if(entry.payment_status==='unpaid'){
+     const paidButton=document.createElement('button');paidButton.type='button';paidButton.className='button button-outline';paidButton.textContent='Mark as paid';
+     paidButton.addEventListener('click',async()=>{
+      if(!window.confirm('Mark this royalty entry as paid? Only do this after the artist has actually been paid.'))return;
+      paidButton.disabled=true;
+      try{
+       const response=await fetch('/api/admin/royalties',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'mark_paid',id:entry.id})});
+       const result=await response.json().catch(()=>({}));
+       if(!response.ok)throw new Error(result.error||'Could not update payment status.');
+       await loadRoyalties();
+      }catch(error){paidButton.disabled=false;window.alert(error.message||'Could not update payment status.');}
+     });
+     card.append(paidButton);
+    }
     royaltyList.append(card);
    });
   }catch(error){royaltyStatus.textContent=error.message||'Could not load royalty records.';}
@@ -391,6 +406,7 @@
    loadArtists();
    loadReleases();
    loadDeliveryCentre();
+   loadRoyalties();
   })
   .catch(error=>{
    status.textContent=error.message||'Administrator access could not be verified.';
