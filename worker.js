@@ -215,10 +215,17 @@ async function adminArtists(request, env) {
     if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
     const result = await env.DB.prepare(
       `SELECT users.id, users.email, users.account_status, users.email_verified_at,
-              artist_profiles.artist_name
+              users.created_at, artist_profiles.artist_name,
+              COUNT(DISTINCT releases.id) AS release_count,
+              COUNT(DISTINCT royalty_entries.id) AS royalty_statement_count,
+              COALESCE(SUM(royalty_entries.net_amount), 0) AS total_net_pence
        FROM users
        LEFT JOIN artist_profiles ON artist_profiles.user_id = users.id
+       LEFT JOIN releases ON releases.artist_id = users.id
+       LEFT JOIN royalty_entries ON royalty_entries.release_id = releases.id
        WHERE users.role = 'artist'
+       GROUP BY users.id, users.email, users.account_status, users.email_verified_at,
+                users.created_at, artist_profiles.artist_name
        ORDER BY users.email ASC
        LIMIT 100`
     ).all();
