@@ -1,4 +1,39 @@
 (function(){
+ function zipCrc32(bytes){
+  let crc=0xffffffff;
+  for(let i=0;i<bytes.length;i++){
+   crc^=bytes[i];
+   for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+  }
+  return (crc^0xffffffff)>>>0;
+ }
+ function makeZip(files){
+  const encoder=new TextEncoder(),localParts=[],centralParts=[];
+  let offset=0;
+  const now=new Date(),dosTime=(now.getHours()<<11)|(now.getMinutes()<<5)|Math.floor(now.getSeconds()/2);
+  const dosDate=((Math.max(1980,now.getFullYear())-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate();
+  files.forEach(file=>{
+   const name=encoder.encode(file.name),data=file.bytes instanceof Uint8Array?file.bytes:new Uint8Array(file.bytes);
+   const crc=zipCrc32(data),local=new Uint8Array(30+name.length),lv=new DataView(local.buffer);
+   lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(6,0,true);lv.setUint16(8,0,true);
+   lv.setUint16(10,dosTime,true);lv.setUint16(12,dosDate,true);lv.setUint32(14,crc,true);
+   lv.setUint32(18,data.length,true);lv.setUint32(22,data.length,true);lv.setUint16(26,name.length,true);lv.setUint16(28,0,true);local.set(name,30);
+   localParts.push(local,data);
+   const central=new Uint8Array(46+name.length),cv=new DataView(central.buffer);
+   cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);
+   cv.setUint16(8,0,true);cv.setUint16(10,0,true);cv.setUint16(12,dosTime,true);cv.setUint16(14,dosDate,true);
+   cv.setUint32(16,crc,true);cv.setUint32(20,data.length,true);cv.setUint32(24,data.length,true);
+   cv.setUint16(28,name.length,true);cv.setUint16(30,0,true);cv.setUint16(32,0,true);cv.setUint16(34,0,true);
+   cv.setUint16(36,0,true);cv.setUint32(38,0,true);cv.setUint32(42,offset,true);central.set(name,46);
+   centralParts.push(central);offset+=local.length+data.length;
+  });
+  const centralSize=centralParts.reduce((sum,part)=>sum+part.length,0),end=new Uint8Array(22),ev=new DataView(end.buffer);
+  ev.setUint32(0,0x06054b50,true);ev.setUint16(4,0,true);ev.setUint16(6,0,true);
+  ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);ev.setUint32(12,centralSize,true);
+  ev.setUint32(16,offset,true);ev.setUint16(20,0,true);
+  return new Blob([...localParts,...centralParts,end],{type:'application/zip'});
+ }
+
  const panel=document.getElementById('admin-access-message');
  const status=document.getElementById('admin-access-status');
  const workspace=document.getElementById('admin-content');
@@ -87,6 +122,43 @@
     }catch(error){message.textContent=error.message||'Could not save review.';}
     finally{save.disabled=false;}
    });
+   const exportRow=document.createElement('div');exportRow.style.marginTop='14px';
+   const exportButton=document.createElement('button');exportButton.type='button';exportButton.className='button button-outline';exportButton.textContent='Download release package (.zip)';
+   const exportStatus=document.createElement('small');exportStatus.setAttribute('role','status');exportStatus.style.display='block';exportStatus.style.marginTop='6px';
+   exportButton.addEventListener('click',async()=>{
+    exportButton.disabled=true;exportStatus.textContent='Preparing release package…';
+    try{
+     const response=await fetch('/api/admin/release-files?release_id='+encodeURIComponent(release.id),{credentials:'same-origin',cache:'no-store'});
+     const data=await response.json().catch(()=>({}));
+     if(!response.ok)throw new Error(data.error||'Could not load release files.');
+     const files=Array.isArray(data.files)?data.files:[];
+     if(!files.length)throw new Error('No uploaded audio or artwork is available for this release.');
+     const packageFiles=[];
+     for(const file of files){
+      if(!['audio','artwork'].includes(file.file_type))continue;
+      const fileResponse=await fetch('/api/admin/release-file?id='+encodeURIComponent(file.id),{credentials:'same-origin',cache:'no-store'});
+      if(!fileResponse.ok)throw new Error('Could not download '+(file.filename||'a release file')+'.');
+      packageFiles.push({name:(file.file_type==='audio'?'Audio/':'Artwork/')+(file.filename||file.file_type),bytes:new Uint8Array(await fileResponse.arrayBuffer())});
+     }
+     if(!packageFiles.length)throw new Error('No supported audio or artwork files were found.');
+     const metadata={
+      label:'NXT Records',release_id:release.id,title:release.title||'',artist:release.artist_name||'',
+      artist_email:release.email||'',release_type:release.release_type||'',genre:release.genre||'',
+      planned_release_date:release.release_date||'',upc_ean:release.upc||'',
+      copyright_year:release.copyright_year||'',copyright_owner:release.copyright_owner||'',
+      label_status:release.status||'',exported_at:new Date().toISOString(),
+      note:'This package contains files and metadata stored by NXT Records. Confirm distributor-specific requirements before delivery.'
+     };
+     packageFiles.unshift({name:'release-metadata.json',bytes:new TextEncoder().encode(JSON.stringify(metadata,null,2))});
+     const blob=makeZip(packageFiles),url=URL.createObjectURL(blob),link=document.createElement('a');
+     const safeTitle=(release.title||'release').replace(/[^A-Za-z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80)||'release';
+     link.href=url;link.download='NXT-Records-'+safeTitle+'-package.zip';document.body.append(link);link.click();link.remove();
+     setTimeout(()=>URL.revokeObjectURL(url),60000);
+     exportStatus.textContent='Package created with '+(packageFiles.length-1)+' release file(s) and metadata.';
+    }catch(error){exportStatus.textContent=error.message||'Could not create release package.';}
+    finally{exportButton.disabled=false;}
+   });
+   exportRow.append(exportButton,exportStatus);details.append(exportRow);
    const filesHeading=document.createElement('strong');filesHeading.textContent='Uploaded release files';
    filesHeading.style.display='block';filesHeading.style.marginTop='18px';
    const filesStatus=document.createElement('small');filesStatus.textContent='Loading uploaded files…';filesStatus.setAttribute('role','status');
