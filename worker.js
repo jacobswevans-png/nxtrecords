@@ -166,6 +166,113 @@ async function adminReleases(request, env) {
   }
 }
 
+async function adminDeliveryCentre(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    const result = await env.DB.prepare(
+      `SELECT releases.id, releases.title, releases.release_type, releases.genre,
+              releases.release_date, releases.upc, releases.copyright_year,
+              releases.copyright_owner, releases.status,
+              users.email, artist_profiles.artist_name,
+              release_deliveries.distributor_name,
+              release_deliveries.distributor_reference,
+              release_deliveries.delivery_status,
+              release_deliveries.platforms,
+              release_deliveries.submitted_at AS distributor_submitted_at,
+              release_deliveries.last_updated_at AS delivery_updated_at,
+              release_deliveries.notes AS delivery_notes
+       FROM releases
+       JOIN users ON users.id = releases.artist_id
+       LEFT JOIN artist_profiles ON artist_profiles.user_id = users.id
+       LEFT JOIN release_deliveries ON release_deliveries.release_id = releases.id
+       WHERE releases.status IN ('approved', 'delivered', 'live')
+       ORDER BY releases.updated_at DESC, releases.created_at DESC
+       LIMIT 200`
+    ).all();
+    return json({ success: true, releases: result.results || [] });
+  } catch (error) {
+    console.error("Admin delivery centre load failed:", error?.message || String(error));
+    return json({ success: false, error: "Could not load delivery records. Check that the release_deliveries database table has been created." }, 503);
+  }
+}
+
+async function updateAdminDelivery(request, env) {
+  if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
+      return json({ success: false, error: "JSON request required." }, 415);
+    }
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 8192) return json({ success: false, error: "Request is too large." }, 413);
+    let body;
+    try { body = JSON.parse(raw); } catch { return json({ success: false, error: "Invalid request." }, 400); }
+    const releaseId = typeof body.release_id === "string" ? body.release_id.trim() : "";
+    const distributor = typeof body.distributor_name === "string" ? body.distributor_name.trim() : "";
+    const reference = typeof body.distributor_reference === "string" ? body.distributor_reference.trim() : "";
+    const deliveryStatus = typeof body.delivery_status === "string" ? body.delivery_status.trim().toLowerCase() : "";
+    const platforms = typeof body.platforms === "string" ? body.platforms.trim() : "";
+    const notes = typeof body.notes === "string" ? body.notes.trim() : "";
+    if (!releaseId || releaseId.length > 80) return json({ success: false, error: "Choose a valid release." }, 400);
+    if (!["not_submitted", "submitted", "accepted", "delivered", "live", "rejected"].includes(deliveryStatus)) {
+      return json({ success: false, error: "Choose a valid delivery status." }, 400);
+    }
+    if (distributor.length > 120 || reference.length > 160 || platforms.length > 500 || notes.length > 2000) {
+      return json({ success: false, error: "One or more delivery fields are too long." }, 400);
+    }
+    const release = await env.DB.prepare("SELECT id, status FROM releases WHERE id = ?").bind(releaseId).first();
+    if (!release) return json({ success: false, error: "Release not found." }, 404);
+    if (!["approved", "delivered", "live"].includes(release.status)) {
+      return json({ success: false, error: "Only approved releases can be managed in the delivery centre." }, 409);
+    }
+    if (["submitted", "accepted", "delivered", "live"].includes(deliveryStatus) && !distributor) {
+      return json({ success: false, error: "Enter the distributor name before recording a submission or later stage." }, 400);
+    }
+    if (["submitted", "accepted", "delivered", "live"].includes(deliveryStatus) && !reference) {
+      return json({ success: false, error: "Enter the distributor submission reference before recording a submission or later stage." }, 400);
+    }
+    if (deliveryStatus === "live" && !platforms) {
+      return json({ success: false, error: "Enter at least one platform before marking a release live." }, 400);
+    }
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO release_deliveries
+        (release_id, distributor_name, distributor_reference, delivery_status, platforms, submitted_at, last_updated_at, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(release_id) DO UPDATE SET
+        distributor_name = excluded.distributor_name,
+        distributor_reference = excluded.distributor_reference,
+        delivery_status = excluded.delivery_status,
+        platforms = excluded.platforms,
+        submitted_at = CASE WHEN excluded.delivery_status IN ('submitted', 'accepted', 'delivered', 'live')
+          THEN COALESCE(release_deliveries.submitted_at, excluded.submitted_at)
+          ELSE release_deliveries.submitted_at END,
+        last_updated_at = excluded.last_updated_at,
+        notes = excluded.notes`
+    ).bind(releaseId, distributor || null, reference || null, deliveryStatus, platforms || null,
+      ["submitted", "accepted", "delivered", "live"].includes(deliveryStatus) ? now : null, now, notes || null).run();
+    if (deliveryStatus === "delivered" || deliveryStatus === "live") {
+      await env.DB.prepare("UPDATE releases SET status = 'delivered', updated_at = ? WHERE id = ? AND status = 'approved'").bind(now, releaseId).run();
+    }
+    if (deliveryStatus === "live") {
+      await env.DB.prepare("UPDATE releases SET status = 'live', updated_at = ? WHERE id = ?").bind(now, releaseId).run();
+    }
+    if (deliveryStatus === "rejected" || deliveryStatus === "not_submitted" || deliveryStatus === "submitted" || deliveryStatus === "accepted") {
+      await env.DB.prepare("UPDATE releases SET status = 'approved', updated_at = ? WHERE id = ? AND status IN ('delivered', 'live')").bind(now, releaseId).run();
+    }
+    return json({ success: true, message: "Delivery record saved." });
+  } catch (error) {
+    console.error("Admin delivery update failed:", error?.message || String(error));
+    return json({ success: false, error: "Could not save the delivery record. Check that the release_deliveries database table exists." }, 503);
+  }
+}
+
 async function adminReleaseFiles(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -935,6 +1042,11 @@ async function registerArtist(request, env) {
 
     if (requestUrl.pathname === "/api/admin/access") {
       return adminAccess(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/admin/delivery-centre") {
+      if (request.method === "POST") return updateAdminDelivery(request, env);
+      return adminDeliveryCentre(request, env);
     }
 
     if (requestUrl.pathname === "/api/admin/release-files") {
