@@ -12,6 +12,18 @@
 <div class="form-actions"><button class="button button-light" type="submit" id="login-submit">Sign in ↗</button></div>
 <p id="login-message" class="form-note" role="status" aria-live="polite"></p>
 </form>
+
+<div class="section-tag" style="margin-top:24px">OR SIGN IN WITH A CODE</div>
+<form id="code-login-form" class="submission-form">
+<label>Email address<input id="code-login-email" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com"></label>
+<div class="form-actions"><button class="button button-light" type="submit" id="code-request-submit">Email me a sign-in code</button></div>
+<div id="code-entry-wrap" hidden>
+<label>Six-digit code<input id="code-login-value" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000"></label>
+<div class="form-actions"><button class="button button-light" type="button" id="code-verify-submit">Verify code ↗</button></div>
+</div>
+<p id="code-login-message" class="form-note" role="status" aria-live="polite"></p>
+</form>
+
 <section class="portal-section form-panel" style="margin-top:22px">
 <div class="section-tag">NEW TO NXT RECORDS?</div><h2>Artist registration.</h2>
 <p id="registration-status" class="form-note" role="status" aria-live="polite">Checking artist registration availability…</p>
