@@ -87,7 +87,37 @@
     }catch(error){message.textContent=error.message||'Could not save review.';}
     finally{save.disabled=false;}
    });
-   details.append(title,artist,meta,codes,current,label,select,noteLabel,notes,save,message);
+   const filesHeading=document.createElement('strong');filesHeading.textContent='Uploaded release files';
+   filesHeading.style.display='block';filesHeading.style.marginTop='18px';
+   const filesStatus=document.createElement('small');filesStatus.textContent='Loading uploaded files…';filesStatus.setAttribute('role','status');
+   const filesBox=document.createElement('div');filesBox.className='release-files-admin';
+   details.append(filesHeading,filesStatus,filesBox);
+   fetch('/api/admin/release-files?release_id='+encodeURIComponent(release.id),{credentials:'same-origin',cache:'no-store'})
+    .then(async response=>{const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Could not load files.');return data;})
+    .then(data=>{
+     filesBox.replaceChildren();
+     const files=Array.isArray(data.files)?data.files:[];
+     if(!files.length){filesStatus.textContent='No audio or artwork uploaded yet.';return;}
+     filesStatus.textContent=files.length+' file'+(files.length===1?'':'s')+' uploaded.';
+     files.forEach(file=>{
+      const row=document.createElement('div');row.className='admin-file-item';
+      const info=document.createElement('div');
+      const name=document.createElement('strong');name.textContent=(file.file_type==='audio'?'Audio · ':'Artwork · ')+(file.filename||'Uploaded file');
+      const size=document.createElement('small');size.textContent=(Number(file.size_bytes||0)/1024/1024).toFixed(2)+' MB';
+      info.append(name,size);
+      const url='/api/admin/release-file?id='+encodeURIComponent(file.id);
+      const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener';link.textContent='Open / download';link.className='button button-outline';
+      row.append(info,link);
+      if(file.file_type==='audio'){
+       const audio=document.createElement('audio');audio.controls=true;audio.preload='none';audio.src=url;audio.style.display='block';audio.style.width='100%';audio.style.marginTop='10px';row.append(audio);
+      }else if((file.content_type||'').startsWith('image/')){
+       const image=document.createElement('img');image.src=url;image.alt='Cover artwork for '+(release.title||'release');image.loading='lazy';image.style.display='block';image.style.maxWidth='180px';image.style.maxHeight='180px';image.style.objectFit='contain';image.style.marginTop='10px';row.append(image);
+      }
+      filesBox.append(row);
+     });
+    })
+    .catch(error=>{filesStatus.textContent=error.message||'Could not load uploaded files.';});
+      details.append(title,artist,meta,codes,current,label,select,noteLabel,notes,save,message);
    item.append(details);releaseList.append(item);
   });
  }
