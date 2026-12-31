@@ -108,6 +108,63 @@ async function saveArtistProfile(request, env) {
   }
 }
 
+
+async function adminRoyalties(request, env) {
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    if (request.method === "GET") {
+      const result = await env.DB.prepare(
+        `SELECT royalty_entries.id, royalty_entries.release_id, royalty_entries.period,
+                royalty_entries.gross_amount, royalty_entries.deductions, royalty_entries.net_amount,
+                royalty_entries.currency, royalty_entries.payment_status, royalty_entries.notes,
+                royalty_entries.created_at, royalty_entries.paid_at,
+                releases.title AS release_title, users.email, artist_profiles.artist_name
+         FROM royalty_entries
+         JOIN releases ON releases.id = royalty_entries.release_id
+         JOIN users ON users.id = releases.artist_id
+         LEFT JOIN artist_profiles ON artist_profiles.user_id = users.id
+         ORDER BY royalty_entries.created_at DESC LIMIT 300`
+      ).all();
+      const releases = await env.DB.prepare(
+        `SELECT releases.id, releases.title, users.email, artist_profiles.artist_name
+         FROM releases JOIN users ON users.id = releases.artist_id
+         LEFT JOIN artist_profiles ON artist_profiles.user_id = users.id
+         ORDER BY releases.created_at DESC LIMIT 200`
+      ).all();
+      return json({ success: true, entries: result.results || [], releases: releases.results || [] });
+    }
+    if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+    if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
+    if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) return json({ success: false, error: "JSON request required." }, 415);
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 8192) return json({ success: false, error: "Request is too large." }, 413);
+    let body; try { body = JSON.parse(raw); } catch { return json({ success: false, error: "Invalid request." }, 400); }
+    const releaseId = typeof body.release_id === "string" ? body.release_id.trim() : "";
+    const period = typeof body.period === "string" ? body.period.trim() : "";
+    const gross = Number(body.gross_amount), deductions = Number(body.deductions);
+    const notes = typeof body.notes === "string" ? body.notes.trim() : "";
+    if (!releaseId || releaseId.length > 80) return json({ success: false, error: "Choose a release." }, 400);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return json({ success: false, error: "Enter the reporting period as YYYY-MM." }, 400);
+    if (!Number.isFinite(gross) || !Number.isFinite(deductions) || gross < 0 || deductions < 0 || gross > 100000000 || deductions > gross) return json({ success: false, error: "Enter valid amounts. Deductions cannot exceed gross earnings." }, 400);
+    if (notes.length > 2000) return json({ success: false, error: "Notes are too long." }, 400);
+    const release = await env.DB.prepare("SELECT id FROM releases WHERE id = ?").bind(releaseId).first();
+    if (!release) return json({ success: false, error: "Release not found." }, 404);
+    const id = crypto.randomUUID(), now = new Date().toISOString();
+    const grossPence = Math.round(gross * 100), deductionPence = Math.round(deductions * 100);
+    await env.DB.prepare(
+      `INSERT INTO royalty_entries
+       (id, release_id, period, gross_amount, deductions, net_amount, currency, payment_status, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'GBP', 'unpaid', ?, ?)`
+    ).bind(id, releaseId, period, grossPence, deductionPence, grossPence - deductionPence, notes || null, now).run();
+    return json({ success: true, message: "Royalty entry saved.", id });
+  } catch (error) {
+    console.error("Admin royalty operation failed:", error?.message || String(error));
+    return json({ success: false, error: "Could not load or save royalties. Check that the royalty_entries table has been created." }, 503);
+  }
+}
+
 async function adminAccess(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -1075,7 +1132,7 @@ async function registerArtist(request, env) {
       return adminAccess(request, env);
     }
 
-    if (requestUrl.pathname === "/api/admin/delivery-centre") {
+    if (requestUrl.pathname === "/api/admin/royalties") {\n      return adminRoyalties(request, env);\n    }\n\n    if (requestUrl.pathname === "/api/admin/delivery-centre") {
       if (request.method === "POST") return updateAdminDelivery(request, env);
       return adminDeliveryCentre(request, env);
     }
