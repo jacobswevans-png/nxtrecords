@@ -318,6 +318,104 @@ async function submitArtistRelease(request, env) {
   }
 }
 
+
+async function uploadArtistReleaseFile(request, env) {
+  if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (!env.RELEASE_FILES || !env.DB) return json({ success: false, error: "Release file storage is not configured." }, 503);
+    const length = Number(request.headers.get("content-length") || 0);
+    if (length > 60 * 1024 * 1024) return json({ success: false, error: "Upload is too large. The maximum request size is 60 MB." }, 413);
+    if (!(request.headers.get("content-type") || "").toLowerCase().includes("multipart/form-data")) {
+      return json({ success: false, error: "Upload a file using the upload form." }, 415);
+    }
+    const form = await request.formData();
+    const releaseId = String(form.get("release_id") || "").trim();
+    const fileType = String(form.get("file_type") || "").trim().toLowerCase();
+    const file = form.get("file");
+    if (!releaseId || releaseId.length > 80) return json({ success: false, error: "Choose a valid release." }, 400);
+    if (!["audio", "artwork"].includes(fileType)) return json({ success: false, error: "Choose audio or artwork." }, 400);
+    if (!(file instanceof File) || !file.size) return json({ success: false, error: "Choose a file to upload." }, 400);
+    const maxSize = fileType === "audio" ? 50 * 1024 * 1024 : 10 * 1024 * 1024;
+    if (file.size > maxSize) return json({ success: false, error: fileType === "audio" ? "WAV files must be 50 MB or smaller for this upload stage." : "Artwork must be 10 MB or smaller." }, 413);
+
+    const release = await env.DB.prepare(
+      "SELECT id, status FROM releases WHERE id = ? AND artist_id = ?"
+    ).bind(releaseId, account.id).first();
+    if (!release) return json({ success: false, error: "Release not found in your account." }, 404);
+    if (!["submitted", "under_review", "approved"].includes(release.status)) {
+      return json({ success: false, error: "Files can only be added while a release is submitted, under review or approved." }, 409);
+    }
+
+    const filename = String(file.name || "upload").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 180);
+    const lowerName = filename.toLowerCase();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const mime = (file.type || "").toLowerCase();
+    let contentType = "";
+    if (fileType === "audio") {
+      const isWav = lowerName.endsWith(".wav") && bytes.length >= 12 &&
+        String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
+        String.fromCharCode(...bytes.slice(8, 12)) === "WAVE";
+      if (!isWav || (mime && !["audio/wav", "audio/wave", "audio/x-wav", "application/octet-stream"].includes(mime))) {
+        return json({ success: false, error: "Please upload a valid WAV audio file." }, 400);
+      }
+      contentType = "audio/wav";
+    } else {
+      const isPng = bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71;
+      const isJpeg = bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+      const isWebp = bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
+      if (!lowerName.match(/\.(png|jpe?g|webp)$/) || !(isPng || isJpeg || isWebp)) {
+        return json({ success: false, error: "Artwork must be a valid PNG, JPG or WebP image." }, 400);
+      }
+      contentType = isPng ? "image/png" : isJpeg ? "image/jpeg" : "image/webp";
+    }
+
+    const existing = await env.DB.prepare(
+      "SELECT id FROM release_files WHERE release_id = ? AND artist_id = ? AND file_type = ?"
+    ).bind(releaseId, account.id, fileType).first();
+    if (existing) return json({ success: false, error: "A file of this type is already uploaded for this release. Contact NXT Records if it needs replacing." }, 409);
+
+    const fileId = crypto.randomUUID();
+    const objectKey = "artists/" + account.id + "/releases/" + releaseId + "/" + fileType + "/" + fileId;
+    await env.RELEASE_FILES.put(objectKey, bytes, {
+      httpMetadata: { contentType },
+      customMetadata: { releaseId, artistId: account.id, fileType, filename }
+    });
+    try {
+      await env.DB.prepare(
+        "INSERT INTO release_files (id, release_id, artist_id, file_type, object_key, filename, content_type, size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+      ).bind(fileId, releaseId, account.id, fileType, objectKey, filename, contentType, file.size).run();
+    } catch (error) {
+      await env.RELEASE_FILES.delete(objectKey);
+      throw error;
+    }
+    return json({ success: true, message: fileType === "audio" ? "WAV audio uploaded securely." : "Cover artwork uploaded securely.", file: { id: fileId, file_type: fileType, filename, size_bytes: file.size } }, 201);
+  } catch (error) {
+    console.error("Release file upload failed:", error?.message || String(error));
+    return json({ success: false, error: "Could not upload this file. Please try again." }, 503);
+  }
+}
+
+async function listArtistReleaseFiles(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    const releaseId = new URL(request.url).searchParams.get("release_id") || "";
+    if (!releaseId || releaseId.length > 80) return json({ success: false, error: "Choose a valid release." }, 400);
+    const release = await env.DB.prepare("SELECT id FROM releases WHERE id = ? AND artist_id = ?").bind(releaseId, account.id).first();
+    if (!release) return json({ success: false, error: "Release not found." }, 404);
+    const result = await env.DB.prepare(
+      "SELECT id, file_type, filename, content_type, size_bytes, created_at FROM release_files WHERE release_id = ? AND artist_id = ? ORDER BY created_at ASC"
+    ).bind(releaseId, account.id).all();
+    return json({ success: true, files: result.results || [] });
+  } catch {
+    return json({ success: false, error: "Could not load release files." }, 503);
+  }
+}
+
 async function getArtistProfile(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -801,6 +899,11 @@ async function registerArtist(request, env) {
     if (requestUrl.pathname === "/api/artist/releases") {
       if (request.method === "POST") return submitArtistRelease(request, env);
       return listArtistReleases(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/artist/release-files") {
+      if (request.method === "POST") return uploadArtistReleaseFile(request, env);
+      return listArtistReleaseFiles(request, env);
     }
 
     if (requestUrl.pathname === "/api/artist/profile") {
