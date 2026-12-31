@@ -1,3 +1,5 @@
+import { connect } from "cloudflare:sockets";
+
 export default {
   async fetch(request, env, ctx) {
 const json = (data, status = 200) =>
@@ -45,6 +47,90 @@ function fromBase64Url(value) {
 async function sha256Base64Url(value) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return toBase64Url(new Uint8Array(digest));
+}
+
+async function sendBrevoSmtp(env, recipient, code) {
+  if (!env.BREVO_SMTP_LOGIN || !env.BREVO_SMTP_KEY) {
+    throw new Error("Brevo SMTP credentials are not configured.");
+  }
+  let socket;
+  let reader;
+  let writer;
+  let buffer = "";
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+
+  const attachStreams = (activeSocket) => {
+    reader = activeSocket.readable.getReader();
+    writer = activeSocket.writable.getWriter();
+  };
+  const readReply = async () => {
+    const lines = [];
+    while (true) {
+      let end = buffer.indexOf("\r\n");
+      while (end < 0) {
+        const part = await reader.read();
+        if (part.done) throw new Error("SMTP connection closed unexpectedly.");
+        buffer += decoder.decode(part.value, { stream: true });
+        end = buffer.indexOf("\r\n");
+      }
+      const line = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      lines.push(line);
+      if (/^\d{3} /.test(line)) return lines.join("\n");
+    }
+  };
+  const expect = async (codes) => {
+    const reply = await readReply();
+    const status = Number(reply.slice(0, 3));
+    if (!codes.includes(status)) throw new Error("SMTP server returned " + status + ".");
+    return reply;
+  };
+  const command = async (value, codes) => {
+    await writer.write(encoder.encode(value + "\r\n"));
+    return expect(codes);
+  };
+
+  try {
+    socket = connect({ hostname: "smtp-relay.brevo.com", port: 587 }, { secureTransport: "starttls" });
+    await socket.opened;
+    attachStreams(socket);
+    await expect([220]);
+    await command("EHLO nxtrecords.jacobswevans.workers.dev", [250]);
+    await command("STARTTLS", [220]);
+    reader.releaseLock();
+    writer.releaseLock();
+    socket = socket.startTls();
+    await socket.opened;
+    buffer = "";
+    attachStreams(socket);
+    await command("EHLO nxtrecords.jacobswevans.workers.dev", [250]);
+    const auth = btoa("\u0000" + env.BREVO_SMTP_LOGIN + "\u0000" + env.BREVO_SMTP_KEY);
+    await command("AUTH PLAIN " + auth, [235]);
+    await command("MAIL FROM:<accounts@nxtrecords.anonaddy.com>", [250]);
+    await command("RCPT TO:<" + recipient + ">", [250, 251]);
+    await command("DATA", [354]);
+
+    const message = [
+      "From: NXT Records <accounts@nxtrecords.anonaddy.com>",
+      "To: <" + recipient + ">",
+      "Subject: Your NXT Records sign-in code",
+      "MIME-Version: 1.0",
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: 7bit",
+      "",
+      "Your NXT Records sign-in code is " + code + ".",
+      "It expires in 10 minutes.",
+      "If you did not request this code, you can ignore this email."
+    ].join("\r\n").replace(/(^|\r\n)\./g, "$1..");
+    await writer.write(encoder.encode(message + "\r\n.\r\n"));
+    await expect([250]);
+    await command("QUIT", [221]);
+  } finally {
+    try { reader?.releaseLock(); } catch {}
+    try { writer?.releaseLock(); } catch {}
+    try { await socket?.close(); } catch {}
+  }
 }
 
 function isSameOriginRequest(request) {
@@ -851,7 +937,7 @@ async function loginArtist(request, env) {
 async function requestArtistLoginCode(request, env) {
   if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
   if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
-  if (!env.DB || !env.BREVO_API_KEY) return json({ success: false, error: "Email login is temporarily unavailable." }, 503);
+  if (!env.DB || !env.BREVO_SMTP_LOGIN || !env.BREVO_SMTP_KEY) return json({ success: false, error: "Email login is temporarily unavailable." }, 503);
   if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) return json({ success: false, error: "JSON request required." }, 415);
   let body;
   try {
@@ -887,20 +973,11 @@ async function requestArtistLoginCode(request, env) {
       const expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
       await env.DB.prepare("UPDATE email_verification_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(nowIso, user.id).run();
       await env.DB.prepare("INSERT INTO email_verification_tokens (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(crypto.randomUUID(), user.id, codeHash, expiresAt).run();
-      const mail = await fetch("https://api.brevo.com/v3/smtp/email", {
-        method: "POST",
-        headers: { "api-key": env.BREVO_API_KEY, "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({
-          sender: { name: "NXT Records", email: "accounts@nxtrecords.anonaddy.com" },
-          to: [{ email: user.email }],
-          subject: "Your NXT Records sign-in code",
-          textContent: "Your NXT Records sign-in code is " + code + ". It expires in 10 minutes. If you did not request this code, you can ignore this email.",
-          htmlContent: "<p>Your NXT Records sign-in code is:</p><p style=\"font-size:28px;font-weight:bold;letter-spacing:6px\">" + code + "</p><p>This code expires in 10 minutes. If you did not request it, ignore this email.</p>"
-        })
-      });
-      if (!mail.ok) {
+      try {
+        await sendBrevoSmtp(env, user.email, code);
+      } catch (mailError) {
         await env.DB.prepare("UPDATE email_verification_tokens SET used_at = ? WHERE user_id = ? AND token_hash = ? AND used_at IS NULL").bind(nowIso, user.id, codeHash).run();
-        console.error("Brevo rejected artist login email; status:", mail.status);
+        console.error("Brevo SMTP rejected artist login email:", mailError?.message || String(mailError));
         return json({ success: false, error: "The sign-in email could not be sent. Please try again later." }, 502);
       }
     }
