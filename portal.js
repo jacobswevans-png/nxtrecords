@@ -64,6 +64,21 @@
  const releaseList=document.getElementById('release-list');
  const releaseMessage=document.getElementById('release-message');
  const releaseButton=document.getElementById('release-submit');
+ async function loadFiles(releaseId,target){
+  try{
+   const response=await fetch('/api/artist/release-files?release_id='+encodeURIComponent(releaseId),{credentials:'same-origin',cache:'no-store'});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(data.error||'Could not load uploaded files.');
+   target.replaceChildren();
+   if(!Array.isArray(data.files)||!data.files.length){target.textContent='No files uploaded yet.';return;}
+   data.files.forEach(file=>{
+    const line=document.createElement('p');line.className='form-note';
+    const size=(Number(file.size_bytes||0)/1024/1024).toFixed(2);
+    line.textContent=(file.file_type==='audio'?'WAV audio: ':'Cover artwork: ')+(file.filename||'Uploaded file')+' · '+size+' MB · Uploaded';
+    target.append(line);
+   });
+  }catch(error){target.textContent=error.message||'Could not load uploaded files.';}
+ }
  function renderReleases(releases){
   if(!releaseList)return;
   releaseList.replaceChildren();
@@ -76,7 +91,46 @@
    const title=document.createElement('strong');title.textContent=release.title||'Untitled release';
    const meta=document.createElement('p');meta.textContent=(release.release_type||'Release').toUpperCase()+' · '+(release.genre||'Genre not set')+' · '+(release.release_date||'Date not set');
    const state=document.createElement('small');const statusLabels={submitted:'Submitted for review',under_review:'Under review',approved:'Approved — awaiting distribution',rejected:'Not approved',delivered:'Sent to distributor',live:'Live on streaming platforms'};state.textContent='Status: '+(statusLabels[release.status]||String(release.status||'submitted').replace(/_/g,' '));
-   details.append(title,meta,state);item.append(details);releaseList.append(item);
+   details.append(title,meta,state);
+   item.append(details);
+   const uploadBox=document.createElement('div');uploadBox.className='release-upload';
+   if(['submitted','under_review','approved'].includes(release.status)){
+    const heading=document.createElement('strong');heading.textContent='Release files';
+    const hint=document.createElement('p');hint.className='form-note';hint.textContent='Upload one WAV audio file and one cover image (PNG, JPG or WebP).';
+    const form=document.createElement('form');form.className='submission-form';
+    const typeLabel=document.createElement('label');typeLabel.textContent='File type';
+    const type=document.createElement('select');type.required=true;
+    [['audio','WAV audio'],['artwork','Cover artwork']].forEach(([value,labelText])=>{const option=document.createElement('option');option.value=value;option.textContent=labelText;type.append(option);});
+    typeLabel.append(type);
+    const fileLabel=document.createElement('label');fileLabel.textContent='Choose file';
+    const file=document.createElement('input');file.type='file';file.required=true;file.accept='.wav,audio/wav';
+    type.addEventListener('change',()=>{file.value='';file.accept=type.value==='audio'?'.wav,audio/wav':'.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp';});
+    fileLabel.append(file);
+    const button=document.createElement('button');button.type='submit';button.className='button button-outline';button.textContent='Upload file';
+    const message=document.createElement('p');message.className='form-note';message.setAttribute('role','status');
+    form.append(typeLabel,fileLabel,button,message);
+    form.addEventListener('submit',async event=>{
+     event.preventDefault();
+     if(!file.files||!file.files[0]){message.textContent='Choose a file first.';return;}
+     const payload=new FormData();payload.append('release_id',release.id);payload.append('file_type',type.value);payload.append('file',file.files[0]);
+     button.disabled=true;message.textContent='Uploading securely…';
+     try{
+      const response=await fetch('/api/artist/release-files',{method:'POST',credentials:'same-origin',body:payload});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(data.error||'Upload failed.');
+      message.textContent=data.message||'File uploaded.';
+      file.value='';
+      await loadFiles(release.id,filesList);
+     }catch(error){message.textContent=error.message||'Upload failed.';}
+     finally{button.disabled=false;}
+    });
+    const filesList=document.createElement('div');filesList.className='uploaded-files';filesList.textContent='Checking uploaded files…';
+    uploadBox.append(heading,hint,form,filesList);
+    loadFiles(release.id,filesList);
+   }else{
+    const note=document.createElement('p');note.className='form-note';note.textContent='File uploads are closed for this release at its current status.';uploadBox.append(note);
+   }
+   item.append(uploadBox);releaseList.append(item);
   });
  }
  async function loadReleases(){
