@@ -178,7 +178,7 @@ async function artistRoyalties(request, env) {
   try {
     const account = await getSessionUser(request, env);
     if (!account) return json({ success: false, error: "Sign in required." }, 401);
-    if (account.role !== "artist") return json({ success: false, error: "Artist account required." }, 403);
+    if (account.role !== "artist" && account.role !== "admin") return json({ success: false, error: "Artist account required." }, 403);
     const result = await env.DB.prepare(
       `SELECT royalty_entries.id, royalty_entries.period, royalty_entries.gross_amount,
               royalty_entries.deductions, royalty_entries.net_amount, royalty_entries.currency,
