@@ -183,6 +183,28 @@
    const noteLabel=document.createElement('label');noteLabel.textContent='Delivery notes';
    const notes=document.createElement('textarea');notes.rows=3;notes.maxLength=2000;notes.placeholder='Optional internal notes…';notes.value=release.delivery_notes||'';noteLabel.append(notes);form.append(noteLabel);
    const warning=document.createElement('small');warning.textContent='Only update this record after checking the distributor’s actual portal or confirmation. Saving here does not send files to a distributor.';warning.style.display='block';warning.style.margin='10px 0';
+   const historyHeading=document.createElement('strong');historyHeading.textContent='Delivery history';historyHeading.style.display='block';historyHeading.style.marginTop='18px';
+   const historyList=document.createElement('div');historyList.className='delivery-history';historyList.setAttribute('aria-live','polite');
+   const loadHistory=async()=>{
+    historyList.textContent='Loading delivery history…';
+    try{
+     const response=await fetch('/api/admin/delivery-history?release_id='+encodeURIComponent(release.id),{credentials:'same-origin',cache:'no-store'});
+     const data=await response.json().catch(()=>({}));
+     if(!response.ok)throw new Error(data.error||'Could not load delivery history.');
+     historyList.replaceChildren();
+     const events=Array.isArray(data.events)?data.events:[];
+     if(!events.length){historyList.textContent='No delivery changes recorded yet.';return;}
+     events.forEach(event=>{
+      const entry=document.createElement('div');entry.className='delivery-history-entry';entry.style.borderLeft='2px solid #777';entry.style.padding='7px 0 7px 12px';entry.style.margin='8px 0';
+      const statusText=document.createElement('strong');statusText.textContent=(event.delivery_status||'unknown').replace(/_/g,' ');
+      const date=document.createElement('small');date.textContent=event.created_at?new Date(event.created_at).toLocaleString():'Date unavailable';
+      const by=document.createElement('small');by.textContent='Saved by '+(event.changed_by_email||'administrator');
+      const detail=document.createElement('p');detail.textContent=[event.distributor_name,event.distributor_reference,event.platforms,event.notes].filter(Boolean).join(' · ');
+      entry.append(statusText,date,by);if(detail.textContent)entry.append(detail);historyList.append(entry);
+     });
+    }catch(error){historyList.textContent=error.message||'Could not load delivery history.';}
+   };
+   loadHistory();
    const save=document.createElement('button');save.type='button';save.className='button button-outline';save.textContent='Save delivery record';
    const message=document.createElement('small');message.setAttribute('role','status');message.style.display='block';message.style.marginTop='8px';
    save.addEventListener('click',async()=>{
@@ -193,10 +215,11 @@
      if(!response.ok)throw new Error(data.error||'Could not save delivery record.');
      message.textContent='Delivery record saved.';
      current.textContent='Label status: '+(select.value==='live'?'live':select.value==='delivered'?'delivered':'approved');
+     await loadHistory();
     }catch(error){message.textContent=error.message||'Could not save delivery record.';}
     finally{save.disabled=false;}
    });
-   form.append(warning,save,message);
+   form.append(warning,save,message,historyHeading,historyList);
    item.append(title,artist,meta,codes,current,form);
    deliveryList.append(item);
   });
