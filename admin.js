@@ -325,6 +325,63 @@
   }
  }
 
+
+ const royaltyStatus=document.getElementById('royalty-load-status');
+ const royaltyList=document.getElementById('royalty-entry-list');
+ const royaltyRelease=document.getElementById('royalty-release');
+ const royaltyPeriod=document.getElementById('royalty-period');
+ const royaltyGross=document.getElementById('royalty-gross');
+ const royaltyDeductions=document.getElementById('royalty-deductions');
+ const royaltyNotes=document.getElementById('royalty-notes');
+ const royaltyNet=document.getElementById('royalty-net-preview');
+ const royaltySave=document.getElementById('save-royalty');
+ const royaltySaveStatus=document.getElementById('royalty-save-status');
+ function updateRoyaltyPreview(){
+  const gross=Number(royaltyGross.value)||0,deductions=Number(royaltyDeductions.value)||0;
+  royaltyNet.textContent='Artist net: £'+Math.max(0,gross-deductions).toFixed(2);
+ }
+ async function loadRoyalties(){
+  if(!royaltyList)return;
+  royaltyStatus.textContent='Loading royalty records…';
+  try{
+   const response=await fetch('/api/admin/royalties',{credentials:'same-origin',cache:'no-store'});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(data.error||'Could not load royalty records.');
+   const previous=royaltyRelease.value;
+   royaltyRelease.replaceChildren(new Option('Choose a release',''));
+   (data.releases||[]).forEach(release=>royaltyRelease.add(new Option((release.title||'Untitled')+' — '+(release.artist_name||release.email||'Artist'),release.id)));
+   if(previous)royaltyRelease.value=previous;
+   royaltyList.replaceChildren();
+   const entries=Array.isArray(data.entries)?data.entries:[];
+   royaltyStatus.textContent=entries.length?entries.length+' royalty entries recorded.':'No royalty entries recorded yet.';
+   entries.forEach(entry=>{
+    const card=document.createElement('article');card.className='release-item';
+    const heading=document.createElement('strong');heading.textContent=(entry.release_title||'Release')+' — '+(entry.artist_name||entry.email||'Artist');
+    const period=document.createElement('p');period.textContent='Reporting period: '+entry.period;
+    const amounts=document.createElement('p');amounts.textContent='Gross £'+(entry.gross_amount/100).toFixed(2)+' · Deductions £'+(entry.deductions/100).toFixed(2)+' · Net £'+(entry.net_amount/100).toFixed(2);
+    const state=document.createElement('small');state.textContent='Payment status: '+entry.payment_status+' · Currency: '+entry.currency;
+    card.append(heading,period,amounts,state);
+    if(entry.notes){const note=document.createElement('p');note.textContent=entry.notes;card.append(note);}
+    royaltyList.append(card);
+   });
+  }catch(error){royaltyStatus.textContent=error.message||'Could not load royalty records.';}
+ }
+ if(royaltyGross&&royaltyDeductions){royaltyGross.addEventListener('input',updateRoyaltyPreview);royaltyDeductions.addEventListener('input',updateRoyaltyPreview);}
+ if(royaltySave)royaltySave.addEventListener('click',async()=>{
+  royaltySave.disabled=true;royaltySaveStatus.textContent='Saving…';
+  try{
+   const response=await fetch('/api/admin/royalties',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({release_id:royaltyRelease.value,period:royaltyPeriod.value,gross_amount:royaltyGross.value,deductions:royaltyDeductions.value,notes:royaltyNotes.value})});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(data.error||'Could not save royalty entry.');
+   royaltySaveStatus.textContent='Royalty entry saved.';
+   royaltyGross.value='';royaltyDeductions.value='0.00';royaltyNotes.value='';updateRoyaltyPreview();
+   await loadRoyalties();
+  }catch(error){royaltySaveStatus.textContent=error.message||'Could not save royalty entry.';}
+  finally{royaltySave.disabled=false;}
+ });
+ const refreshRoyalties=document.getElementById('refresh-royalties');
+ if(refreshRoyalties)refreshRoyalties.addEventListener('click',loadRoyalties);
+
  fetch('/api/admin/access',{credentials:'same-origin',cache:'no-store'})
   .then(async response=>{
    const data=await response.json().catch(()=>({}));
