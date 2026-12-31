@@ -21,7 +21,8 @@
    if(chip)chip.innerHTML='<span class="avatar">N</span><span><b>'+escapeHtml(email)+'</b><small>Verified artist account</small></span><button type="button" id="signout-button" class="mini-button">Sign out</button>';
    const emailNode=document.getElementById('account-email');
    if(emailNode)emailNode.textContent=email;
-   loadReleases();\n   loadRoyalties();
+   loadReleases();
+   loadRoyalties();
    const profileForm=document.getElementById('artist-profile-form');
    if(profileForm){
     const p=data.profile||{};
