@@ -7,6 +7,10 @@ binding = "DB"
 database_name = "nxt-records-db"
 database_id = "4db10a23-f458-48e7-bc8e-f9f5fb132999"
 
+[[r2_buckets]]
+binding = "RELEASE_FILES"
+bucket_name = "nxt-records-files"
+
 [assets]
 directory = "."
 binding = "ASSETS"
