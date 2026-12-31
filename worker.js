@@ -1132,7 +1132,11 @@ async function registerArtist(request, env) {
       return adminAccess(request, env);
     }
 
-    if (requestUrl.pathname === "/api/admin/royalties") {\n      return adminRoyalties(request, env);\n    }\n\n    if (requestUrl.pathname === "/api/admin/delivery-centre") {
+    if (requestUrl.pathname === "/api/admin/royalties") {
+      return adminRoyalties(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/admin/delivery-centre") {
       if (request.method === "POST") return updateAdminDelivery(request, env);
       return adminDeliveryCentre(request, env);
     }
