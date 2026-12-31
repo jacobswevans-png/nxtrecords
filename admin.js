@@ -106,7 +106,7 @@
       ['Release title',!!(release.title&&release.title.trim())],
       ['Release type',!!(release.release_type&&release.release_type.trim())],
       ['Genre',!!(release.genre&&release.genre.trim())],
-      ['Planned release date',!!(release.release_date&&/^\\d{4}-\\d{2}-\\d{2}$/.test(release.release_date))],
+      ['Planned release date',!!(release.release_date&&/^\d{4}-\d{2}-\d{2}$/.test(release.release_date))],
       ['Copyright year',!!release.copyright_year],
       ['Copyright owner',!!(release.copyright_owner&&release.copyright_owner.trim())],
       ['Audio file uploaded',hasAudio],
