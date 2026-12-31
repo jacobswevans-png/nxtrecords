@@ -96,15 +96,15 @@
    const uploadBox=document.createElement('div');uploadBox.className='release-upload';
    if(['submitted','under_review','approved'].includes(release.status)){
     const heading=document.createElement('strong');heading.textContent='Release files';
-    const hint=document.createElement('p');hint.className='form-note';hint.textContent='Upload one WAV audio file and one cover image (PNG, JPG or WebP).';
+    const hint=document.createElement('p');hint.className='form-note';hint.textContent='Upload one WAV or MP3 audio file (maximum 50 MB) and one cover image (PNG, JPG or WebP).';
     const form=document.createElement('form');form.className='submission-form';
     const typeLabel=document.createElement('label');typeLabel.textContent='File type';
     const type=document.createElement('select');type.required=true;
-    [['audio','WAV audio'],['artwork','Cover artwork']].forEach(([value,labelText])=>{const option=document.createElement('option');option.value=value;option.textContent=labelText;type.append(option);});
+    [['audio','WAV or MP3 audio'],['artwork','Cover artwork']].forEach(([value,labelText])=>{const option=document.createElement('option');option.value=value;option.textContent=labelText;type.append(option);});
     typeLabel.append(type);
     const fileLabel=document.createElement('label');fileLabel.textContent='Choose file';
-    const file=document.createElement('input');file.type='file';file.required=true;file.accept='.wav,audio/wav';
-    type.addEventListener('change',()=>{file.value='';file.accept=type.value==='audio'?'.wav,audio/wav':'.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp';});
+    const file=document.createElement('input');file.type='file';file.required=true;file.accept='.wav,.mp3,audio/wav,audio/mpeg';
+    type.addEventListener('change',()=>{file.value='';file.accept=type.value==='audio'?'.wav,.mp3,audio/wav,audio/mpeg':'.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp';});
     fileLabel.append(file);
     const button=document.createElement('button');button.type='submit';button.className='button button-outline';button.textContent='Upload file';
     const message=document.createElement('p');message.className='form-note';message.setAttribute('role','status');
