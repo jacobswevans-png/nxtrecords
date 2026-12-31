@@ -141,7 +141,15 @@ async function adminRoyalties(request, env) {
     const raw = await request.text();
     if (new TextEncoder().encode(raw).byteLength > 8192) return json({ success: false, error: "Request is too large." }, 413);
     let body; try { body = JSON.parse(raw); } catch { return json({ success: false, error: "Invalid request." }, 400); }
-    const releaseId = typeof body.release_id === "string" ? body.release_id.trim() : "";
+    if (body.action === "mark_paid") {
+      const entryId = typeof body.id === "string" ? body.id.trim() : "";
+      if (!entryId || entryId.length > 80) return json({ success: false, error: "Choose a valid royalty entry." }, 400);
+      const paidAt = new Date().toISOString();
+      const result = await env.DB.prepare("UPDATE royalty_entries SET payment_status = 'paid', paid_at = ? WHERE id = ? AND payment_status = 'unpaid'").bind(paidAt, entryId).run();
+      if (!result.meta?.changes) return json({ success: false, error: "Entry not found or already marked paid." }, 404);
+      return json({ success: true, message: "Royalty entry marked as paid." });
+    }
+    const releaseId = typeof body.release_id === "string" ? body.release_id.trim() : ""
     const period = typeof body.period === "string" ? body.period.trim() : "";
     const gross = Number(body.gross_amount), deductions = Number(body.deductions);
     const notes = typeof body.notes === "string" ? body.notes.trim() : "";
