@@ -64,7 +64,12 @@
    email.textContent=artist.email||'Email unavailable';
    const state=document.createElement('small');
    state.textContent='Account: '+(artist.account_status||'unknown')+' · Email: '+(artist.email_verified_at?'verified':'not verified');
-   details.append(name,email,state);
+   const activity=document.createElement('p');
+   activity.className='form-note';
+   activity.textContent=(Number(artist.release_count||0))+' release(s) · '+(Number(artist.royalty_statement_count||0))+' royalty statement(s) · £'+(Number(artist.total_net_pence||0)/100).toFixed(2)+' recorded net earnings';
+   const created=document.createElement('small');
+   created.textContent='Account created: '+(artist.created_at?new Date(artist.created_at).toLocaleDateString('en-GB'):'Date unavailable');
+   details.append(name,email,state,activity,created);
    if(artist.email==='verification-test-c45f9b52-0db6-44f5-9395-a62d7031bb1c@example.invalid'){
     const remove=document.createElement('button');
     remove.type='button';
