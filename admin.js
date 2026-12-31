@@ -99,6 +99,25 @@
      const files=Array.isArray(data.files)?data.files:[];
      if(!files.length){filesStatus.textContent='No audio or artwork uploaded yet.';return;}
      filesStatus.textContent=files.length+' file'+(files.length===1?'':'s')+' uploaded.';
+     const checksHeading=document.createElement('strong');checksHeading.textContent='Basic release-readiness checks';checksHeading.style.display='block';checksHeading.style.marginTop='14px';
+     const checksList=document.createElement('ul');checksList.style.margin='8px 0 14px';checksList.style.paddingLeft='20px';
+     const hasAudio=files.some(file=>file.file_type==='audio');
+     const hasArtwork=files.some(file=>file.file_type==='artwork'&&(file.content_type||'').startsWith('image/'));
+     const checks=[
+      ['Release title',!!(release.title&&release.title.trim())],
+      ['Release type',!!(release.release_type&&release.release_type.trim())],
+      ['Genre',!!(release.genre&&release.genre.trim())],
+      ['Planned release date',!!(release.release_date&&/^\\d{4}-\\d{2}-\\d{2}$/.test(release.release_date))],
+      ['Copyright year',!!release.copyright_year],
+      ['Copyright owner',!!(release.copyright_owner&&release.copyright_owner.trim())],
+      ['Audio file uploaded',hasAudio],
+      ['Cover artwork uploaded',hasArtwork]
+     ];
+     checks.forEach(([name,passed])=>{const entry=document.createElement('li');entry.textContent=(passed?'✓ ':'Needs attention — ')+name;checksList.append(entry);});
+     const passed=checks.filter(check=>check[1]).length;
+     const readiness=document.createElement('small');readiness.textContent=passed+' of '+checks.length+' basic checks passed. '+(passed===checks.length?'Basic checks complete — this is not a guarantee of distributor acceptance.':'Complete the missing items before approving for delivery.');
+     readiness.style.display='block';
+     filesBox.append(checksHeading,checksList,readiness);
      files.forEach(file=>{
       const row=document.createElement('div');row.className='admin-file-item';
       const info=document.createElement('div');
