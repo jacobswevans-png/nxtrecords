@@ -847,6 +847,123 @@ async function loginArtist(request, env) {
   }
 }
 
+
+async function requestArtistLoginCode(request, env) {
+  if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
+  if (!env.DB || !env.BREVO_API_KEY) return json({ success: false, error: "Email login is temporarily unavailable." }, 503);
+  if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) return json({ success: false, error: "JSON request required." }, 415);
+  let body;
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 2048) return json({ success: false, error: "Request is too large." }, 413);
+    body = JSON.parse(raw);
+  } catch { return json({ success: false, error: "Invalid request." }, 400); }
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  if (email.length < 3 || email.length > 254 || !email.includes("@")) return json({ success: false, error: "Enter a valid email address." }, 400);
+  const now = new Date(), nowIso = now.toISOString();
+  const cutoffIso = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
+  const blockedIso = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const bucketKey = await sha256Base64Url("otp-send|" + ip + "|" + email);
+  try {
+    await env.DB.prepare(`
+      INSERT INTO auth_rate_limits (bucket_key, window_started_at, attempts, updated_at)
+      VALUES (?, ?, 1, ?)
+      ON CONFLICT(bucket_key) DO UPDATE SET
+        attempts = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.attempts + 1 END,
+        window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN ? ELSE auth_rate_limits.window_started_at END,
+        blocked_until = CASE WHEN auth_rate_limits.window_started_at <= ? THEN NULL WHEN auth_rate_limits.attempts + 1 >= 3 THEN ? ELSE auth_rate_limits.blocked_until END,
+        updated_at = ?
+    `).bind(bucketKey, nowIso, nowIso, cutoffIso, cutoffIso, nowIso, cutoffIso, blockedIso, nowIso).run();
+    const limit = await env.DB.prepare("SELECT attempts, blocked_until FROM auth_rate_limits WHERE bucket_key = ?").bind(bucketKey).first();
+    if (limit?.blocked_until && limit.blocked_until > nowIso) return json({ success: false, error: "Too many code requests. Try again in an hour." }, 429);
+
+    const user = await env.DB.prepare("SELECT id, email, role, account_status, email_verified_at FROM users WHERE email = ?").bind(email).first();
+    // Only active, verified artist accounts can use email-code login. Admins retain password login.
+    if (user && user.role === "artist" && user.account_status === "active" && user.email_verified_at) {
+      const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+      const codeHash = await sha256Base64Url("nxt-login-code|" + user.id + "|" + code);
+      const expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+      await env.DB.prepare("UPDATE email_verification_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(nowIso, user.id).run();
+      await env.DB.prepare("INSERT INTO email_verification_tokens (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(crypto.randomUUID(), user.id, codeHash, expiresAt).run();
+      const mail = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: { "api-key": env.BREVO_API_KEY, "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({
+          sender: { name: "NXT Records", email: "accounts@nxtrecords.anonaddy.com" },
+          to: [{ email: user.email }],
+          subject: "Your NXT Records sign-in code",
+          textContent: "Your NXT Records sign-in code is " + code + ". It expires in 10 minutes. If you did not request this code, you can ignore this email.",
+          htmlContent: "<p>Your NXT Records sign-in code is:</p><p style=\"font-size:28px;font-weight:bold;letter-spacing:6px\">" + code + "</p><p>This code expires in 10 minutes. If you did not request it, ignore this email.</p>"
+        })
+      });
+      if (!mail.ok) {
+        await env.DB.prepare("UPDATE email_verification_tokens SET used_at = ? WHERE user_id = ? AND token_hash = ? AND used_at IS NULL").bind(nowIso, user.id, codeHash).run();
+        console.error("Brevo rejected artist login email; status:", mail.status);
+        return json({ success: false, error: "The sign-in email could not be sent. Please try again later." }, 502);
+      }
+    }
+    return json({ success: true, message: "If an eligible artist account exists for that address, a sign-in code has been sent. Check your inbox." });
+  } catch (error) {
+    console.error("Artist login code request failed:", error?.message || String(error));
+    return json({ success: false, error: "Could not request a sign-in code. Please try again later." }, 503);
+  }
+}
+
+async function verifyArtistLoginCode(request, env) {
+  if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
+  if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
+  if (!env.DB) return json({ success: false, error: "Login service is unavailable." }, 503);
+  if (!(request.headers.get("content-type") || "").toLowerCase().includes("application/json")) return json({ success: false, error: "JSON request required." }, 415);
+  let body;
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 2048) return json({ success: false, error: "Request is too large." }, 413);
+    body = JSON.parse(raw);
+  } catch { return json({ success: false, error: "Invalid request." }, 400); }
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  const code = typeof body?.code === "string" ? body.code.trim() : "";
+  if (email.length < 3 || email.length > 254 || !email.includes("@") || !/^\d{6}$/.test(code)) return json({ success: false, error: "Enter your email address and six-digit code." }, 400);
+  const now = new Date(), nowIso = now.toISOString();
+  const cutoffIso = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+  const blockedIso = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const bucketKey = await sha256Base64Url("otp-verify|" + ip + "|" + email);
+  try {
+    await env.DB.prepare(`
+      INSERT INTO auth_rate_limits (bucket_key, window_started_at, attempts, updated_at)
+      VALUES (?, ?, 1, ?)
+      ON CONFLICT(bucket_key) DO UPDATE SET
+        attempts = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.attempts + 1 END,
+        window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN ? ELSE auth_rate_limits.window_started_at END,
+        blocked_until = CASE WHEN auth_rate_limits.window_started_at <= ? THEN NULL WHEN auth_rate_limits.attempts + 1 >= 5 THEN ? ELSE auth_rate_limits.blocked_until END,
+        updated_at = ?
+    `).bind(bucketKey, nowIso, nowIso, cutoffIso, cutoffIso, nowIso, cutoffIso, blockedIso, nowIso).run();
+    const limit = await env.DB.prepare("SELECT attempts, blocked_until FROM auth_rate_limits WHERE bucket_key = ?").bind(bucketKey).first();
+    if (limit?.blocked_until && limit.blocked_until > nowIso) return json({ success: false, error: "Too many attempts. Try again in 15 minutes." }, 429);
+    const user = await env.DB.prepare("SELECT id, email, role, account_status, email_verified_at FROM users WHERE email = ?").bind(email).first();
+    if (!user || user.role !== "artist" || user.account_status !== "active" || !user.email_verified_at) return json({ success: false, error: "The code is invalid or has expired." }, 401);
+    const codeHash = await sha256Base64Url("nxt-login-code|" + user.id + "|" + code);
+    const record = await env.DB.prepare("SELECT id FROM email_verification_tokens WHERE user_id = ? AND token_hash = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at DESC LIMIT 1").bind(user.id, codeHash, nowIso).first();
+    if (!record) return json({ success: false, error: "The code is invalid or has expired." }, 401);
+    const consumed = await env.DB.prepare("UPDATE email_verification_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL").bind(nowIso, record.id).run();
+    if (!consumed.meta?.changes) return json({ success: false, error: "The code is invalid or has expired." }, 401);
+    const sessionBytes = crypto.getRandomValues(new Uint8Array(32));
+    const sessionToken = toBase64Url(sessionBytes);
+    const sessionHash = await sha256Base64Url(sessionToken);
+    const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    await env.DB.prepare("INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(crypto.randomUUID(), user.id, sessionHash, expiresAt).run();
+    await env.DB.prepare("DELETE FROM auth_rate_limits WHERE bucket_key = ?").bind(bucketKey).run();
+    return new Response(JSON.stringify({ success: true, message: "Signed in successfully.", account: { id: user.id, email: user.email, role: user.role } }), {
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Set-Cookie": `nxt_session=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800` }
+    });
+  } catch (error) {
+    console.error("Artist login code verification failed:", error?.message || String(error));
+    return json({ success: false, error: "Could not verify the sign-in code. Please try again." }, 503);
+  }
+}
+
 async function bootstrapAdmin(request, env) {
   if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
   if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
@@ -1231,6 +1348,14 @@ async function registerArtist(request, env) {
 
     if (requestUrl.pathname === "/api/auth/login") {
       return loginArtist(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/auth/request-code") {
+      return requestArtistLoginCode(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/auth/verify-code") {
+      return verifyArtistLoginCode(request, env);
     }
 
     if (requestUrl.pathname === "/api/auth/registration-status") {
