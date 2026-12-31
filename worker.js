@@ -257,6 +257,12 @@ async function updateAdminDelivery(request, env) {
         notes = excluded.notes`
     ).bind(releaseId, distributor || null, reference || null, deliveryStatus, platforms || null,
       ["submitted", "accepted", "delivered", "live"].includes(deliveryStatus) ? now : null, now, notes || null).run();
+    await env.DB.prepare(
+      `INSERT INTO release_delivery_events
+        (id, release_id, delivery_status, distributor_name, distributor_reference, platforms, notes, changed_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(crypto.randomUUID(), releaseId, deliveryStatus, distributor || null, reference || null,
+      platforms || null, notes || null, account.id, now).run();
     if (deliveryStatus === "delivered" || deliveryStatus === "live") {
       await env.DB.prepare("UPDATE releases SET status = 'delivered', updated_at = ? WHERE id = ? AND status = 'approved'").bind(now, releaseId).run();
     }
@@ -273,6 +279,31 @@ async function updateAdminDelivery(request, env) {
   }
 }
 
+async function adminDeliveryHistory(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    const releaseId = new URL(request.url).searchParams.get("release_id") || "";
+    if (!releaseId || releaseId.length > 80) return json({ success: false, error: "Choose a valid release." }, 400);
+    const result = await env.DB.prepare(
+      `SELECT release_delivery_events.id, release_delivery_events.delivery_status,
+              release_delivery_events.distributor_name, release_delivery_events.distributor_reference,
+              release_delivery_events.platforms, release_delivery_events.notes,
+              release_delivery_events.created_at, users.email AS changed_by_email
+       FROM release_delivery_events
+       LEFT JOIN users ON users.id = release_delivery_events.changed_by
+       WHERE release_delivery_events.release_id = ?
+       ORDER BY release_delivery_events.created_at DESC
+       LIMIT 50`
+    ).bind(releaseId).all();
+    return json({ success: true, events: result.results || [] });
+  } catch (error) {
+    console.error("Admin delivery history load failed:", error?.message || String(error));
+    return json({ success: false, error: "Could not load delivery history. Check that the release_delivery_events table has been created." }, 503);
+  }
+}
 async function adminReleaseFiles(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -1047,6 +1078,9 @@ async function registerArtist(request, env) {
     if (requestUrl.pathname === "/api/admin/delivery-centre") {
       if (request.method === "POST") return updateAdminDelivery(request, env);
       return adminDeliveryCentre(request, env);
+    }
+    if (requestUrl.pathname === "/api/admin/delivery-history") {
+      return adminDeliveryHistory(request, env);
     }
 
     if (requestUrl.pathname === "/api/admin/release-files") {
