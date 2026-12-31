@@ -223,7 +223,7 @@ async function adminArtists(request, env) {
        LEFT JOIN artist_profiles ON artist_profiles.user_id = users.id
        LEFT JOIN releases ON releases.artist_id = users.id
        LEFT JOIN royalty_entries ON royalty_entries.release_id = releases.id
-       WHERE users.role = 'artist'
+       WHERE users.role = 'artist' OR artist_profiles.user_id IS NOT NULL
        GROUP BY users.id, users.email, users.account_status, users.email_verified_at,
                 users.created_at, artist_profiles.artist_name
        ORDER BY users.email ASC
