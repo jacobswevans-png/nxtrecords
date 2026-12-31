@@ -166,6 +166,53 @@ async function adminReleases(request, env) {
   }
 }
 
+async function adminReleaseFiles(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    const releaseId = new URL(request.url).searchParams.get("release_id") || "";
+    if (!releaseId || releaseId.length > 80) return json({ success: false, error: "Choose a valid release." }, 400);
+    const release = await env.DB.prepare("SELECT id FROM releases WHERE id = ?").bind(releaseId).first();
+    if (!release) return json({ success: false, error: "Release not found." }, 404);
+    const result = await env.DB.prepare(
+      "SELECT id, file_type, filename, content_type, size_bytes, created_at FROM release_files WHERE release_id = ? ORDER BY created_at ASC"
+    ).bind(releaseId).all();
+    return json({ success: true, files: result.results || [] });
+  } catch {
+    return json({ success: false, error: "Could not load release files." }, 503);
+  }
+}
+
+async function adminReleaseFile(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    if (!env.RELEASE_FILES || !env.DB) return json({ success: false, error: "Release file storage is not configured." }, 503);
+    const fileId = new URL(request.url).searchParams.get("id") || "";
+    if (!fileId || fileId.length > 80) return json({ success: false, error: "Choose a valid file." }, 400);
+    const file = await env.DB.prepare(
+      "SELECT object_key, filename, content_type FROM release_files WHERE id = ?"
+    ).bind(fileId).first();
+    if (!file) return json({ success: false, error: "Release file not found." }, 404);
+    const object = await env.RELEASE_FILES.get(file.object_key);
+    if (!object) return json({ success: false, error: "Stored file could not be found." }, 404);
+    const safeName = String(file.filename || "release-file").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 180);
+    const headers = new Headers();
+    object.writeHttpMetadata(headers);
+    headers.set("Content-Type", file.content_type || "application/octet-stream");
+    headers.set("Content-Disposition", 'inline; filename="' + safeName + '"');
+    headers.set("Cache-Control", "private, no-store");
+    headers.set("X-Content-Type-Options", "nosniff");
+    return new Response(object.body, { headers });
+  } catch {
+    return json({ success: false, error: "Could not retrieve release file." }, 503);
+  }
+}
+
 async function updateAdminRelease(request, env) {
   if (request.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
   if (!isSameOriginRequest(request)) return json({ success: false, error: "Request origin could not be verified." }, 403);
@@ -888,6 +935,14 @@ async function registerArtist(request, env) {
 
     if (requestUrl.pathname === "/api/admin/access") {
       return adminAccess(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/admin/release-files") {
+      return adminReleaseFiles(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/admin/release-file") {
+      return adminReleaseFile(request, env);
     }
 
     if (requestUrl.pathname === "/api/admin/releases") {
