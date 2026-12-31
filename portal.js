@@ -188,6 +188,40 @@ if(releaseForm){
    finally{releaseButton.disabled=false;}
   });
  }
+
+ const codeForm=document.getElementById('code-login-form');
+ const codeEmail=document.getElementById('code-login-email');
+ const codeValue=document.getElementById('code-login-value');
+ const codeWrap=document.getElementById('code-entry-wrap');
+ const codeMessage=document.getElementById('code-login-message');
+ const codeRequestButton=document.getElementById('code-request-submit');
+ const codeVerifyButton=document.getElementById('code-verify-submit');
+ if(codeForm&&codeEmail&&codeValue&&codeWrap&&codeMessage&&codeRequestButton&&codeVerifyButton){
+  codeForm.addEventListener('submit',async event=>{
+   event.preventDefault();
+   codeRequestButton.disabled=true;codeMessage.textContent='Sending sign-in code…';
+   try{
+    const response=await fetch('/api/auth/request-code',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:codeEmail.value.trim()})});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.error||'Could not send a sign-in code.');
+    codeWrap.hidden=false;codeMessage.textContent=data.message||'Check your inbox for a sign-in code.';
+    codeValue.focus();
+   }catch(error){codeMessage.textContent=error.message||'Could not send a sign-in code.';}
+   finally{codeRequestButton.disabled=false;}
+  });
+  codeVerifyButton.addEventListener('click',async()=>{
+   codeVerifyButton.disabled=true;codeMessage.textContent='Verifying code…';
+   try{
+    const response=await fetch('/api/auth/verify-code',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:codeEmail.value.trim(),code:codeValue.value.trim()})});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.error||'Code verification failed.');
+    codeMessage.textContent='Signed in. Loading your account…';
+    await showAccount();
+   }catch(error){codeMessage.textContent=error.message||'Code verification failed.';}
+   finally{codeVerifyButton.disabled=false;}
+  });
+ }
+
  loginForm.addEventListener('submit',async event=>{
   event.preventDefault();
   loginMessage.textContent='Signing in…';
