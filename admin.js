@@ -314,6 +314,37 @@
   finally{if(refreshDelivery)refreshDelivery.disabled=false;}
  }
 
+ async function loadOnceConnection(){
+  const onceStatus=document.getElementById('once-connection-status');
+  const onceDetails=document.getElementById('once-account-details');
+  const onceRefresh=document.getElementById('refresh-once');
+  if(!onceStatus||!onceDetails)return;
+  onceStatus.textContent='Checking ONCE connection…';
+  onceDetails.replaceChildren();
+  if(onceRefresh)onceRefresh.disabled=true;
+  try{
+   const response=await fetch('/api/admin/once/connection',{credentials:'same-origin',cache:'no-store'});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok||!data.success)throw new Error(data.error||'Could not verify ONCE connection.');
+   const account=data.account&&data.account.profile?data.account.profile:{};
+   const credits=data.credits||{};
+   const balance=Number(credits.balance||0);
+   onceStatus.textContent='Connected to ONCE successfully.';
+   const card=document.createElement('article');card.className='release-item';
+   const heading=document.createElement('strong');heading.textContent='ONCE account';
+   const email=document.createElement('p');email.textContent=account.email||'Email unavailable';
+   const id=document.createElement('small');id.textContent='Account ID: '+(account.id||'Unavailable');
+   const creditHeading=document.createElement('strong');creditHeading.textContent='Available credits: '+balance;
+   creditHeading.style.display='block';creditHeading.style.marginTop='12px';
+   const usage=document.createElement('p');usage.textContent='Credits used: '+Number(credits.aggregates&&credits.aggregates.usedTotal||0)+' · Credits purchased: '+Number(credits.aggregates&&credits.aggregates.purchasedTotal||0);
+   const note=document.createElement('small');note.textContent=balance>0?'Credits are available. A quote will be required before any release is submitted.':'No credits are currently available. No release can be submitted until credits are added.';
+   card.append(heading,email,id,creditHeading,usage,note);onceDetails.append(card);
+  }catch(error){
+   onceStatus.textContent=error.message||'Could not verify ONCE connection.';
+  }finally{
+   if(onceRefresh)onceRefresh.disabled=false;
+  }
+ }
  async function loadArtists(){
   loadStatus.textContent='Loading artist accounts…';
   refresh.disabled=true;
@@ -419,7 +450,7 @@
    if(heading)heading.innerHTML='Access <span>restricted.</span>';
   });
 
- if(refresh)refresh.addEventListener('click',loadArtists);
+ const refreshOnce=document.getElementById('refresh-once');\n if(refreshOnce)refreshOnce.addEventListener('click',loadOnceConnection);\n if(refresh)refresh.addEventListener('click',loadArtists);
  if(refreshReleases)refreshReleases.addEventListener('click',loadReleases);
  if(refreshDelivery)refreshDelivery.addEventListener('click',loadDeliveryCentre);
 })();
