@@ -107,12 +107,12 @@ async function sendBrevoSmtp(env, recipient, code) {
     await command("EHLO nxtrecords.jacobswevans.workers.dev", [250]);
     const auth = btoa("\u0000" + env.BREVO_SMTP_LOGIN + "\u0000" + env.BREVO_SMTP_KEY);
     await command("AUTH PLAIN " + auth, [235]);
-    await command("MAIL FROM:<accounts@nxtrecords.anonaddy.com>", [250]);
+    await command("MAIL FROM:<accounts@nxtrecords.co.uk>", [250]);
     await command("RCPT TO:<" + recipient + ">", [250, 251]);
     await command("DATA", [354]);
 
     const message = [
-      "From: NXT Records <accounts@nxtrecords.anonaddy.com>",
+      "From: NXT Records <accounts@nxtrecords.co.uk>",
       "To: <" + recipient + ">",
       "Subject: Your NXT Records sign-in code",
       "MIME-Version: 1.0",
