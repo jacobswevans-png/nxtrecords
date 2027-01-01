@@ -346,6 +346,32 @@ async function adminReleases(request, env) {
   }
 }
 
+async function adminOnceConnection(request, env) {
+  if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success: false, error: "Sign in required." }, 401);
+    if (account.role !== "admin") return json({ success: false, error: "Administrator access required." }, 403);
+    if (!env.ONCE_API_KEY) return json({ success: false, configured: false, error: "ONCE_API_KEY is not configured in Cloudflare Worker secrets." }, 503);
+    const headers = { "Authorization": "Bearer " + env.ONCE_API_KEY, "Accept": "application/json" };
+    const [profileResponse, creditsResponse] = await Promise.all([
+      fetch("https://once.app/v1/me", { headers }),
+      fetch("https://once.app/v1/me/credits", { headers })
+    ]);
+    const profile = await profileResponse.json().catch(() => ({}));
+    const credits = await creditsResponse.json().catch(() => ({}));
+    if (!profileResponse.ok || !creditsResponse.ok) {
+      const status = !profileResponse.ok ? profileResponse.status : creditsResponse.status;
+      console.error("ONCE connection check failed:", status);
+      return json({ success: false, configured: true, error: status === 401 ? "ONCE rejected the token. Check that the Personal Access Token is valid and active." : status === 403 ? "ONCE denied access. Check token permissions or account verification." : "ONCE connection check failed (HTTP " + status + ")." }, 502);
+    }
+    return json({ success: true, configured: true, account: profile, credits });
+  } catch (error) {
+    console.error("ONCE connection check failed:", error?.message || String(error));
+    return json({ success: false, configured: true, error: "Could not reach ONCE. Try again shortly." }, 502);
+  }
+}
+
 async function adminDeliveryCentre(request, env) {
   if (request.method !== "GET") return json({ success: false, error: "Method not allowed." }, 405);
   try {
@@ -1365,6 +1391,10 @@ async function registerArtist(request, env) {
 
     if (requestUrl.pathname === "/api/admin/royalties") {
       return adminRoyalties(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/admin/once/connection") {
+      return adminOnceConnection(request, env);
     }
 
     if (requestUrl.pathname === "/api/admin/delivery-centre") {
