@@ -1258,6 +1258,112 @@ async function registerArtist(request, env) {
   }, 201);
 }
 
+
+async function ensureChatTables(env) {
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS chat_conversations (
+      id TEXT PRIMARY KEY, artist_id TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS chat_messages (
+      id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
+      sender_id TEXT NOT NULL, sender_role TEXT NOT NULL,
+      message TEXT NOT NULL, created_at TEXT NOT NULL
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation ON chat_messages(conversation_id, created_at)")
+  ]);
+}
+async function getOrCreateChatConversation(env, artistId) {
+  let row = await env.DB.prepare("SELECT id FROM chat_conversations WHERE artist_id = ?").bind(artistId).first();
+  if (!row) {
+    const id = crypto.randomUUID(), now = new Date().toISOString();
+    await env.DB.prepare("INSERT OR IGNORE INTO chat_conversations (id, artist_id, created_at, updated_at) VALUES (?, ?, ?, ?)").bind(id, artistId, now, now).run();
+    row = await env.DB.prepare("SELECT id FROM chat_conversations WHERE artist_id = ?").bind(artistId).first();
+  }
+  return row;
+}
+async function artistChat(request, env) {
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({ success:false, error:"Sign in required." }, 401);
+    if (account.role !== "artist" && account.role !== "admin") return json({ success:false, error:"Artist account required." }, 403);
+    if (request.method === "POST" && !isSameOriginRequest(request)) return json({success:false,error:"Request origin could not be verified."},403);
+    await ensureChatTables(env);
+    const conversation = await getOrCreateChatConversation(env, account.id);
+    if (request.method === "GET") {
+      const after = new URL(request.url).searchParams.get("after") || "";
+      const rows = await env.DB.prepare(
+        "SELECT id, sender_id, sender_role, message, created_at FROM chat_messages WHERE conversation_id = ? AND (? = '' OR created_at > ?) ORDER BY created_at ASC LIMIT 100"
+      ).bind(conversation.id, after, after).all();
+      return json({success:true,conversation_id:conversation.id,messages:rows.results||[]});
+    }
+    if (request.method !== "POST") return json({success:false,error:"Method not allowed."},405);
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 4096) return json({success:false,error:"Message is too long."},413);
+    let body; try { body=JSON.parse(raw); } catch { return json({success:false,error:"Invalid request."},400); }
+    const message = typeof body.message === "string" ? body.message.trim() : "";
+    if (!message || message.length > 2000) return json({success:false,error:"Write a message of 1–2,000 characters."},400);
+    const now = new Date().toISOString(), id = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO chat_messages (id,conversation_id,sender_id,sender_role,message,created_at) VALUES (?,?,?,?,?,?)").bind(id,conversation.id,account.id,account.role,message,now),
+      env.DB.prepare("UPDATE chat_conversations SET updated_at = ? WHERE id = ?").bind(now,conversation.id)
+    ]);
+    return json({success:true,message:{id,sender_id:account.id,sender_role:account.role,message,created_at:now}},201);
+  } catch (error) {
+    console.error("Artist chat failed:",error?.message||String(error));
+    return json({success:false,error:"Chat is temporarily unavailable. Please try again."},503);
+  }
+}
+async function adminChat(request, env) {
+  try {
+    const account = await getSessionUser(request, env);
+    if (!account) return json({success:false,error:"Sign in required."},401);
+    if (account.role !== "admin") return json({success:false,error:"Administrator access required."},403);
+    if (request.method === "POST" && !isSameOriginRequest(request)) return json({success:false,error:"Request origin could not be verified."},403);
+    await ensureChatTables(env);
+    const url = new URL(request.url);
+    if (request.method === "GET" && !url.searchParams.get("conversation_id")) {
+      const rows = await env.DB.prepare(
+        `SELECT c.id, c.updated_at, c.created_at, u.email, ap.artist_name,
+          (SELECT m.message FROM chat_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
+          (SELECT m.created_at FROM chat_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_at
+         FROM chat_conversations c JOIN users u ON u.id=c.artist_id
+         LEFT JOIN artist_profiles ap ON ap.user_id=u.id
+         ORDER BY c.updated_at DESC LIMIT 200`
+      ).all();
+      return json({success:true,conversations:rows.results||[]});
+    }
+    const conversationId = request.method === "GET" ? (url.searchParams.get("conversation_id")||"") : "";
+    let body = {};
+    if (request.method === "POST") {
+      const raw=await request.text();
+      if (new TextEncoder().encode(raw).byteLength>4096) return json({success:false,error:"Message is too long."},413);
+      try { body=JSON.parse(raw); } catch { return json({success:false,error:"Invalid request."},400); }
+    }
+    const id = conversationId || (typeof body.conversation_id==="string"?body.conversation_id:"");
+    if (!id || id.length>80) return json({success:false,error:"Choose a conversation."},400);
+    const conversation = await env.DB.prepare("SELECT id FROM chat_conversations WHERE id = ?").bind(id).first();
+    if (!conversation) return json({success:false,error:"Conversation not found."},404);
+    if (request.method === "GET") {
+      const after=url.searchParams.get("after")||"";
+      const rows=await env.DB.prepare("SELECT id,sender_id,sender_role,message,created_at FROM chat_messages WHERE conversation_id=? AND (?='' OR created_at>?) ORDER BY created_at ASC LIMIT 100").bind(id,after,after).all();
+      return json({success:true,conversation_id:id,messages:rows.results||[]});
+    }
+    if (request.method !== "POST") return json({success:false,error:"Method not allowed."},405);
+    const message=typeof body.message==="string"?body.message.trim():"";
+    if (!message || message.length>2000) return json({success:false,error:"Write a message of 1–2,000 characters."},400);
+    const now=new Date().toISOString(), messageId=crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO chat_messages (id,conversation_id,sender_id,sender_role,message,created_at) VALUES (?,?,?,?,?,?)").bind(messageId,id,account.id,"admin",message,now),
+      env.DB.prepare("UPDATE chat_conversations SET updated_at=? WHERE id=?").bind(now,id)
+    ]);
+    return json({success:true,message:{id:messageId,sender_id:account.id,sender_role:"admin",message,created_at:now}},201);
+  } catch(error) {
+    console.error("Admin chat failed:",error?.message||String(error));
+    return json({success:false,error:"Chat is temporarily unavailable. Please try again."},503);
+  }
+}
+
     const requestUrl = new URL(request.url);
 
     if (requestUrl.pathname === "/api/email/test") {
@@ -1383,6 +1489,13 @@ async function registerArtist(request, env) {
 
     if (requestUrl.pathname === "/api/admin/bootstrap") {
       return bootstrapAdmin(request, env);
+    }
+
+    if (requestUrl.pathname === "/api/artist/chat") {
+      return artistChat(request, env);
+    }
+    if (requestUrl.pathname === "/api/admin/chat") {
+      return adminChat(request, env);
     }
 
     if (requestUrl.pathname === "/api/admin/access") {
