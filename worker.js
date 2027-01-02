@@ -1326,7 +1326,8 @@ async function adminChat(request, env) {
       const rows = await env.DB.prepare(
         `SELECT c.id, c.updated_at, c.created_at, u.email, ap.artist_name,
           (SELECT m.message FROM chat_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
-          (SELECT m.created_at FROM chat_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_at
+          (SELECT m.created_at FROM chat_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_at,
+          (SELECT m.sender_role FROM chat_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_role
          FROM chat_conversations c JOIN users u ON u.id=c.artist_id
          LEFT JOIN artist_profiles ap ON ap.user_id=u.id
          ORDER BY c.updated_at DESC LIMIT 200`
