@@ -1477,7 +1477,7 @@ async function adminPublicSupport(request,env) {
   const now=new Date().toISOString(),messageId=crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO public_support_messages (id,conversation_id,sender_role,message,created_at) VALUES (?,?,?,?,?)").bind(messageId,conversationId,"admin",message,now),
-    env.DB.prepare("UPDATE public_support_conversations SET updated_at=?,human_requested=0 WHERE id=?").bind(now,conversationId)
+    env.DB.prepare("UPDATE public_support_conversations SET updated_at=? WHERE id=?").bind(now,conversationId)
   ]);
   return json({success:true,message:{id:messageId,sender_role:"admin",message,created_at:now}},201);
 }
