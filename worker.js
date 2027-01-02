@@ -1427,7 +1427,7 @@ async function publicSupportChat(request,env) {
     try{
       const history=await env.DB.prepare("SELECT sender_role,message FROM public_support_messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 12").bind(conversation.id).all();
       const messages=(history.results||[]).reverse().map(item=>({role:item.sender_role==="visitor"?"user":"assistant",content:item.message}));
-      const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{messages:[
+      const result=await env.AI.run("@cf/zai-org/glm-4.7-flash",{messages:[
         {role:"system",content:"You are the NXT Records website support agent. Help visitors with artist accounts, release submissions, music distribution, release delivery, royalties, label policies and general NXT Records enquiries. Be friendly, concise and accurate. Never invent account-specific facts, release statuses, payment information, promises, or policies. You cannot access private accounts or change records. If a request needs account access, a human decision, sensitive billing/royalty investigation, complaints, legal matters, or you do not know the answer, set needs_human=true and briefly explain that a human agent is being requested. If the visitor explicitly asks for a human, always escalate. Return ONLY valid JSON with keys reply (string) and needs_human (boolean)."},
         ...messages
       ]});
