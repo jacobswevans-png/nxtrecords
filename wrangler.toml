@@ -22,3 +22,5 @@ persist = true
 
 [vars]
 RESEND_TEST_TO = "jacobswevans@gmail.com"
+[ai]
+binding = "AI"
