@@ -9,6 +9,47 @@
  const registerButton=document.getElementById('register-submit');
  if(!authPanel||!portalContent||!loginForm)return;
  const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+ let artistChatTimer=null, artistChatConversation="", artistChatLast="";
+ function renderArtistChat(messages){
+  const target=document.getElementById('artist-chat-messages');if(!target)return;
+  messages.forEach(item=>{
+   if(target.querySelector('[data-chat-id="'+CSS.escape(item.id)+'"]'))return;
+   const bubble=document.createElement('div');bubble.className='nxt-chat-bubble '+(item.sender_role==='admin'?'from-team':'from-artist');bubble.dataset.chatId=item.id;
+   const who=document.createElement('small');who.textContent=item.sender_role==='admin'?'NXT Records':'You';
+   const body=document.createElement('p');body.textContent=item.message;
+   const time=document.createElement('time');time.dateTime=item.created_at;time.textContent=new Date(item.created_at).toLocaleString('en-GB',{dateStyle:'short',timeStyle:'short'});
+   bubble.append(who,body,time);target.append(bubble);artistChatLast=item.created_at;
+  });
+  target.scrollTop=target.scrollHeight;
+ }
+ async function pollArtistChat(){
+  const status=document.getElementById('artist-chat-status');if(!status)return;
+  try{
+   const url='/api/artist/chat'+(artistChatLast?'?after='+encodeURIComponent(artistChatLast):'');
+   const response=await fetch(url,{credentials:'same-origin',cache:'no-store'});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(data.error||'Could not load support chat.');
+   artistChatConversation=data.conversation_id||artistChatConversation;
+   renderArtistChat(Array.isArray(data.messages)?data.messages:[]);
+   status.textContent='Connected · Replies update automatically.';
+  }catch(error){status.textContent=error.message||'Chat connection interrupted. Retrying…';}
+ }
+ function startArtistChat(){
+  const form=document.getElementById('artist-chat-form');if(!form||form.dataset.ready)return;form.dataset.ready='1';
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();const input=document.getElementById('artist-chat-input'),button=form.querySelector('button');
+   const message=input.value.trim();if(!message)return;button.disabled=true;
+   try{
+    const response=await fetch('/api/artist/chat',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({message})});
+    const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Message could not be sent.');
+    input.value='';if(data.message)renderArtistChat([data.message]);const status=document.getElementById('artist-chat-status');if(status)status.textContent='Message sent.';
+   }catch(error){const status=document.getElementById('artist-chat-status');if(status)status.textContent=error.message||'Message could not be sent.';}
+   finally{button.disabled=false;input.focus();}
+  });
+  pollArtistChat();artistChatTimer=setInterval(pollArtistChat,2500);
+ }
+
  async function showAccount(){
   try{
    const response=await fetch('/api/artist/profile',{credentials:'same-origin',cache:'no-store'});
@@ -23,6 +64,7 @@
    if(emailNode)emailNode.textContent=email;
    loadReleases();
    loadRoyalties();
+   startArtistChat();
    const profileForm=document.getElementById('artist-profile-form');
    if(profileForm){
     const p=data.profile||{};
