@@ -1365,6 +1365,92 @@ async function adminChat(request, env) {
   }
 }
 
+
+async function ensurePublicSupportTables(env) {
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS public_support_conversations (
+      id TEXT PRIMARY KEY, visitor_token TEXT NOT NULL UNIQUE,
+      visitor_name TEXT, visitor_email TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS public_support_messages (
+      id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, sender_role TEXT NOT NULL,
+      message TEXT NOT NULL, created_at TEXT NOT NULL
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_public_support_messages ON public_support_messages(conversation_id,created_at)")
+  ]);
+}
+function supportCookie(request) {
+  const match=(request.headers.get("Cookie")||"").match(/(?:^|;\\s*)nxt_support=([A-Za-z0-9_-]{30,60})/);
+  return match?match[1]:"";
+}
+async function publicSupportChat(request,env) {
+  if(!env.DB)return json({success:false,error:"Support chat is temporarily unavailable."},503);
+  if(request.method!=="GET"&&request.method!=="POST")return json({success:false,error:"Method not allowed."},405);
+  if(!isSameOriginRequest(request))return json({success:false,error:"Request origin could not be verified."},403);
+  await ensurePublicSupportTables(env);
+  let token=supportCookie(request),fresh=false;
+  if(!token){token=toBase64Url(crypto.getRandomValues(new Uint8Array(32)));fresh=true;}
+  let conversation=await env.DB.prepare("SELECT id FROM public_support_conversations WHERE visitor_token=?").bind(token).first();
+  if(!conversation){
+    const id=crypto.randomUUID(),now=new Date().toISOString();
+    await env.DB.prepare("INSERT INTO public_support_conversations (id,visitor_token,created_at,updated_at) VALUES (?,?,?,?)").bind(id,token,now,now).run();
+    conversation={id};fresh=true;
+  }
+  const headers=fresh?{"Set-Cookie":`nxt_support=${token}; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax`}:{};
+  const url=new URL(request.url);
+  if(request.method==="GET"){
+    const after=url.searchParams.get("after")||"";
+    const rows=await env.DB.prepare("SELECT id,sender_role,message,created_at FROM public_support_messages WHERE conversation_id=? AND (?='' OR created_at>?) ORDER BY created_at ASC LIMIT 100").bind(conversation.id,after,after).all();
+    return Response.json({success:true,messages:rows.results||[]},{headers:{...headers,"Cache-Control":"no-store"}});
+  }
+  const raw=await request.text();if(new TextEncoder().encode(raw).byteLength>4096)return json({success:false,error:"Message too long."},413);
+  let body;try{body=JSON.parse(raw)}catch{return json({success:false,error:"Invalid request."},400)}
+  const message=typeof body.message==="string"?body.message.trim():"";
+  if(!message||message.length>2000)return json({success:false,error:"Write a message of 1–2,000 characters."},400);
+  const name=typeof body.name==="string"?body.name.trim().slice(0,80):null;
+  const email=typeof body.email==="string"?body.email.trim().slice(0,254):null;
+  const now=new Date().toISOString(),id=crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE public_support_conversations SET visitor_name=COALESCE(?,visitor_name),visitor_email=COALESCE(?,visitor_email),updated_at=? WHERE id=?").bind(name||null,email||null,now,conversation.id),
+    env.DB.prepare("INSERT INTO public_support_messages (id,conversation_id,sender_role,message,created_at) VALUES (?,?,?,?,?)").bind(id,conversation.id,"visitor",message,now)
+  ]);
+  return Response.json({success:true,message:{id,sender_role:"visitor",message,created_at:now}},{status:201,headers:{...headers,"Cache-Control":"no-store"}});
+}
+async function adminPublicSupport(request,env) {
+  const account=await getSessionUser(request,env);
+  if(!account)return json({success:false,error:"Sign in required."},401);
+  if(account.role!=="admin")return json({success:false,error:"Administrator access required."},403);
+  if(request.method!=="GET"&&!isSameOriginRequest(request))return json({success:false,error:"Request origin could not be verified."},403);
+  await ensurePublicSupportTables(env);
+  const url=new URL(request.url),id=url.searchParams.get("conversation_id")||"";
+  if(request.method==="GET"&&!id){
+    const rows=await env.DB.prepare(`SELECT c.id,c.visitor_name,c.visitor_email,c.updated_at,
+      (SELECT m.message FROM public_support_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
+      (SELECT m.sender_role FROM public_support_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_sender
+      FROM public_support_conversations c ORDER BY c.updated_at DESC LIMIT 200`).all();
+    return json({success:true,conversations:rows.results||[]});
+  }
+  if(request.method==="GET"&&id){
+    const after=url.searchParams.get("after")||"";
+    const rows=await env.DB.prepare("SELECT id,sender_role,message,created_at FROM public_support_messages WHERE conversation_id=? AND (?='' OR created_at>?) ORDER BY created_at ASC LIMIT 100").bind(id,after,after).all();
+    return json({success:true,messages:rows.results||[]});
+  }
+  if(request.method!=="POST")return json({success:false,error:"Method not allowed."},405);
+  const raw=await request.text();if(new TextEncoder().encode(raw).byteLength>4096)return json({success:false,error:"Message too long."},413);
+  let body;try{body=JSON.parse(raw)}catch{return json({success:false,error:"Invalid request."},400)}
+  const conversationId=typeof body.conversation_id==="string"?body.conversation_id:"";
+  const message=typeof body.message==="string"?body.message.trim():"";
+  if(!conversationId||!message||message.length>2000)return json({success:false,error:"Select a conversation and write a reply."},400);
+  const exists=await env.DB.prepare("SELECT id FROM public_support_conversations WHERE id=?").bind(conversationId).first();
+  if(!exists)return json({success:false,error:"Conversation not found."},404);
+  const now=new Date().toISOString(),messageId=crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO public_support_messages (id,conversation_id,sender_role,message,created_at) VALUES (?,?,?,?,?)").bind(messageId,conversationId,"admin",message,now),
+    env.DB.prepare("UPDATE public_support_conversations SET updated_at=? WHERE id=?").bind(now,conversationId)
+  ]);
+  return json({success:true,message:{id:messageId,sender_role:"admin",message,created_at:now}},201);
+}
+
     const requestUrl = new URL(request.url);
 
     if (requestUrl.pathname === "/api/email/test") {
@@ -1491,6 +1577,9 @@ async function adminChat(request, env) {
     if (requestUrl.pathname === "/api/admin/bootstrap") {
       return bootstrapAdmin(request, env);
     }
+
+    if (requestUrl.pathname === "/api/support/chat") return publicSupportChat(request,env);
+    if (requestUrl.pathname === "/api/admin/public-support") return adminPublicSupport(request,env);
 
     if (requestUrl.pathname === "/api/artist/chat") {
       return artistChat(request, env);
