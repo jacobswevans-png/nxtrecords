@@ -516,7 +516,9 @@
    if(heading)heading.innerHTML='Access <span>restricted.</span>';
   });
 
- const refreshOnce=document.getElementById('refresh-once');\n if(refreshOnce)refreshOnce.addEventListener('click',loadOnceConnection);\n if(refresh)refresh.addEventListener('click',loadArtists);
+ const refreshOnce=document.getElementById('refresh-once');
+ if(refreshOnce)refreshOnce.addEventListener('click',loadOnceConnection);
+ if(refresh)refresh.addEventListener('click',loadArtists);
  if(refreshReleases)refreshReleases.addEventListener('click',loadReleases);
  if(refreshDelivery)refreshDelivery.addEventListener('click',loadDeliveryCentre);
 })();
