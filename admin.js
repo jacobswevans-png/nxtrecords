@@ -433,6 +433,70 @@
  const refreshRoyalties=document.getElementById('refresh-royalties');
  if(refreshRoyalties)refreshRoyalties.addEventListener('click',loadRoyalties);
 
+
+ let adminChatSelected='',adminChatLast='',adminChatTimer=null;
+ const chatConversations=document.getElementById('admin-chat-conversations');
+ const chatMessages=document.getElementById('admin-chat-messages');
+ const chatStatus=document.getElementById('admin-chat-status');
+ const chatForm=document.getElementById('admin-chat-form');
+ function renderAdminChatMessages(messages){
+  if(!chatMessages)return;
+  messages.forEach(item=>{
+   if(chatMessages.querySelector('[data-chat-id="'+CSS.escape(item.id)+'"]'))return;
+   const bubble=document.createElement('div');bubble.className='nxt-chat-bubble '+(item.sender_role==='admin'?'from-team':'from-artist');bubble.dataset.chatId=item.id;
+   const who=document.createElement('small');who.textContent=item.sender_role==='admin'?'NXT Records':'Artist';
+   const body=document.createElement('p');body.textContent=item.message;
+   const time=document.createElement('time');time.dateTime=item.created_at;time.textContent=new Date(item.created_at).toLocaleString('en-GB',{dateStyle:'short',timeStyle:'short'});
+   bubble.append(who,body,time);chatMessages.append(bubble);
+  });
+  chatMessages.scrollTop=chatMessages.scrollHeight;
+ }
+ async function loadAdminChatList(){
+  if(!chatConversations)return;
+  try{
+   const response=await fetch('/api/admin/chat',{credentials:'same-origin',cache:'no-store'});const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(data.error||'Could not load conversations.');
+   const conversations=Array.isArray(data.conversations)?data.conversations:[];
+   chatConversations.replaceChildren();
+   if(!conversations.length){chatConversations.textContent='No artist conversations yet.';return;}
+   conversations.forEach(c=>{
+    const button=document.createElement('button');button.type='button';button.className='nxt-chat-conversation'+(c.id===adminChatSelected?' active':'');
+    const name=document.createElement('strong');name.textContent=c.artist_name||c.email||'Artist account';
+    const preview=document.createElement('small');preview.textContent=c.last_message||'No messages yet';
+    button.append(name,preview);button.addEventListener('click',()=>selectAdminChat(c.id,c.artist_name||c.email||'Artist'));chatConversations.append(button);
+   });
+   if(!adminChatSelected&&conversations.length)selectAdminChat(conversations[0].id,conversations[0].artist_name||conversations[0].email||'Artist');
+  }catch(error){if(chatStatus)chatStatus.textContent=error.message||'Could not load conversations.';}
+ }
+ async function pollAdminChat(){
+  if(!adminChatSelected)return;
+  try{
+   const url='/api/admin/chat?conversation_id='+encodeURIComponent(adminChatSelected)+(adminChatLast?'&after='+encodeURIComponent(adminChatLast):'');
+   const response=await fetch(url,{credentials:'same-origin',cache:'no-store'});const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(data.error||'Could not load messages.');
+   renderAdminChatMessages(Array.isArray(data.messages)?data.messages:[]);
+   if(chatStatus)chatStatus.textContent='Conversation connected · Updates automatically.';
+  }catch(error){if(chatStatus)chatStatus.textContent=error.message||'Chat connection interrupted.';}
+ }
+ function selectAdminChat(id,name){
+  adminChatSelected=id;adminChatLast='';if(chatMessages)chatMessages.replaceChildren();
+  if(chatStatus)chatStatus.textContent='Chatting with '+name;
+  if(chatForm)chatForm.querySelector('button').disabled=false;
+  loadAdminChatList();pollAdminChat();
+ }
+ if(chatForm)chatForm.addEventListener('submit',async event=>{
+  event.preventDefault();const input=document.getElementById('admin-chat-input'),button=chatForm.querySelector('button'),message=input.value.trim();
+  if(!adminChatSelected||!message)return;button.disabled=true;
+  try{
+   const response=await fetch('/api/admin/chat',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({conversation_id:adminChatSelected,message})});
+   const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Reply could not be sent.');
+   input.value='';if(data.message)renderAdminChatMessages([data.message]);if(chatStatus)chatStatus.textContent='Reply sent.';
+   await loadAdminChatList();
+  }catch(error){if(chatStatus)chatStatus.textContent=error.message||'Reply could not be sent.';}
+  finally{button.disabled=!adminChatSelected;}
+ });
+ const chatRefresh=document.getElementById('admin-chat-refresh');if(chatRefresh)chatRefresh.addEventListener('click',loadAdminChatList);
+
  fetch('/api/admin/access',{credentials:'same-origin',cache:'no-store'})
   .then(async response=>{
    const data=await response.json().catch(()=>({}));
@@ -443,6 +507,8 @@
    loadReleases();
    loadDeliveryCentre();
    loadRoyalties();
+   loadAdminChatList();
+   adminChatTimer=setInterval(()=>{loadAdminChatList();pollAdminChat();},2500);
   })
   .catch(error=>{
    status.textContent=error.message||'Administrator access could not be verified.';
