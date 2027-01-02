@@ -462,7 +462,7 @@
    conversations.forEach(c=>{
     const button=document.createElement('button');button.type='button';button.className='nxt-chat-conversation'+(c.id===adminChatSelected?' active':'');
     const name=document.createElement('strong');name.textContent=c.artist_name||c.email||'Artist account';
-    const preview=document.createElement('small');preview.textContent=c.last_message||'No messages yet';
+    const preview=document.createElement('small');preview.textContent=(c.last_message_role==='artist'?'● New message · ':'')+(c.last_message||'No messages yet');
     button.append(name,preview);button.addEventListener('click',()=>selectAdminChat(c.id,c.artist_name||c.email||'Artist'));chatConversations.append(button);
    });
    if(!adminChatSelected&&conversations.length)selectAdminChat(conversations[0].id,conversations[0].artist_name||conversations[0].email||'Artist');
