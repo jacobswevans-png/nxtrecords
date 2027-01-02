@@ -23,3 +23,7 @@
 .nxt-support-send{border:0;border-radius:8px;background:var(--accent,#c9ff52);color:#090a0c;padding:11px;font-weight:800;cursor:pointer}
 .nxt-support-send:disabled{opacity:.55}.nxt-support-status{margin:0;color:#aeb5bc;font-size:10px;min-height:13px}
 @media(max-width:480px){#nxt-public-support{right:12px;bottom:12px}.nxt-support-panel{width:calc(100vw - 24px);height:min(590px,calc(100dvh - 82px))}}
+
+.nxt-support-bubble.ai{align-self:flex-start;background:#202a35;border:1px solid #3c5368}
+.nxt-support-bubble.ai:before{content:"AI SUPPORT";display:block;font-size:9px;letter-spacing:.08em;color:#a9c8e8;margin-bottom:5px}
+.nxt-chat-bubble.from-ai{background:#202a35;border:1px solid #3c5368}
