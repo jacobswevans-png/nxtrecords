@@ -1386,7 +1386,7 @@ function supportCookie(request) {
 async function publicSupportChat(request,env) {
   if(!env.DB)return json({success:false,error:"Support chat is temporarily unavailable."},503);
   if(request.method!=="GET"&&request.method!=="POST")return json({success:false,error:"Method not allowed."},405);
-  if(!isSameOriginRequest(request))return json({success:false,error:"Request origin could not be verified."},403);
+  if(request.method==="POST"&&!isSameOriginRequest(request))return json({success:false,error:"Request origin could not be verified."},403);
   await ensurePublicSupportTables(env);
   let token=supportCookie(request),fresh=false;
   if(!token){token=toBase64Url(crypto.getRandomValues(new Uint8Array(32)));fresh=true;}
