@@ -1380,7 +1380,7 @@ async function ensurePublicSupportTables(env) {
   ]);
 }
 function supportCookie(request) {
-  const match=(request.headers.get("Cookie")||"").match(/(?:^|;\\s*)nxt_support=([A-Za-z0-9_-]{30,60})/);
+  const match=(request.headers.get("Cookie")||"").match(/(?:^|;\s*)nxt_support=([A-Za-z0-9_-]{30,60})/);
   return match?match[1]:"";
 }
 async function publicSupportChat(request,env) {
